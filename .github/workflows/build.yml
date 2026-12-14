@@ -1,0 +1,126 @@
+# Builds VectorCoreTest for macOS (Apple Silicon + Intel), Windows and Linux on
+# every push. Pushing a tag such as v0.1.0 also publishes a GitHub Release with
+# one zip per platform.
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-14
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libfreetype6-dev \
+            libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb
+
+      - name: Fetch pinned libraries
+        shell: bash
+        run: bash scripts/fetch-libs.sh
+
+      - name: Configure (macOS, universal)
+        if: runner.os == 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target VectorCoreTest_VST3 VectorCoreTest_CLAP VectorCoreTest_Standalone vector_core_tests vector_render
+
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Ad-hoc sign (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          A=build/plugin/VectorCoreTest_artefacts/Release
+          for b in "$A/VST3/VectorCoreTest.vst3" "$A/CLAP/VectorCoreTest.clap" "$A/Standalone/VectorCoreTest.app"; do
+            codesign --force --deep --sign - "$b"
+          done
+
+      # pluginval loads the VST3 and stress-tests it the way a DAW would.
+      # Reported, but does not block the release while the plugin is young.
+      - name: pluginval
+        continue-on-error: true
+        shell: bash
+        run: |
+          A=build/plugin/VectorCoreTest_artefacts/Release
+          case "${{ runner.os }}" in
+            macOS)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+                     unzip -q pv.zip; PV=pluginval.app/Contents/MacOS/pluginval ;;
+            Windows) curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+                     7z x -y pv.zip > /dev/null; PV=./pluginval.exe ;;
+            Linux)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+                     unzip -q pv.zip; PV="xvfb-run -a ./pluginval" ;;
+          esac
+          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate "$A/VST3/VectorCoreTest.vst3"
+
+      - name: Package
+        shell: bash
+        run: |
+          A=build/plugin/VectorCoreTest_artefacts/Release
+          OUT="VectorCoreTest-${{ matrix.name }}"
+          mkdir -p "$OUT"
+          cp -R "$A/VST3/VectorCoreTest.vst3" "$OUT/"
+          cp -R "$A/CLAP/VectorCoreTest.clap" "$OUT/"
+          cp -R "$A/Standalone/"* "$OUT/"
+          cp INSTALL.md "$OUT/"
+          ./build/vector_render "$OUT/vector_demo.wav" 16 2>/dev/null || ./build/Release/vector_render.exe "$OUT/vector_demo.wav" 16
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            ditto -c -k --keepParent "$OUT" "$OUT.zip"        # keeps app/plugin bundles intact
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "$OUT.zip" "$OUT" > /dev/null
+          else
+            zip -qry "$OUT.zip" "$OUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VectorCoreTest-${{ matrix.name }}
+          path: VectorCoreTest-${{ matrix.name }}.zip
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
