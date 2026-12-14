@@ -22,14 +22,14 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-14
+            os: macos-latest
           - name: Windows
             os: windows-latest
           - name: Linux
             os: ubuntu-22.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Linux packages
         if: runner.os == 'Linux'
@@ -49,7 +49,8 @@ jobs:
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+        # No fixed Visual Studio version: CMake picks whichever the runner has (VS 2026 now).
+        run: cmake -S . -B build -A x64
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'

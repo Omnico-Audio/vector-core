@@ -5,7 +5,7 @@
 # project built with). scripts/fetch-libs.sh puts them in libs/; if libs/ is
 # missing, CMake downloads the same commits itself.
 set(VC_JUCE_COMMIT "51a8a6d7aeae7326956d747737ccf1575e61e209")
-set(VC_CLAP_JUCE_COMMIT "cbe0fe959e784e27dd148805cd860fae6401da5d")
+set(VC_CLAP_JUCE_COMMIT "6da5b6dc5b3c342c99409410c2251c3f95a0b761")
 
 if(EXISTS "${PROJECT_SOURCE_DIR}/libs/JUCE/CMakeLists.txt")
     add_subdirectory("${PROJECT_SOURCE_DIR}/libs/JUCE" "${CMAKE_BINARY_DIR}/libs/JUCE")

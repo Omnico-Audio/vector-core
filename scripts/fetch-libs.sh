@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 JUCE_COMMIT=51a8a6d7aeae7326956d747737ccf1575e61e209
-CLAP_JUCE_COMMIT=cbe0fe959e784e27dd148805cd860fae6401da5d
+CLAP_JUCE_COMMIT=6da5b6dc5b3c342c99409410c2251c3f95a0b761
 
 fetch () {   # fetch <dir> <url> <commit>
     local dir="$1" url="$2" commit="$3"
