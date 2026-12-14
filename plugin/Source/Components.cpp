@@ -304,8 +304,8 @@ namespace ui
         const float size = juce::jmin (area.getWidth(), area.getHeight()) - 8.0f;
         const auto c = area.getCentre();
         const float radius = size * 0.5f;
-        constexpr float a0 = juce::MathConstants<float>::pi * 1.25f;
-        constexpr float a1 = juce::MathConstants<float>::pi * 2.75f;
+        static constexpr float a0 = juce::MathConstants<float>::pi * 1.25f;
+        static constexpr float a1 = juce::MathConstants<float>::pi * 2.75f;
         auto angleOf = [] (float v) { return a0 + (a1 - a0) * juce::jlimit (0.0f, 1.0f, v); };
         auto arc = [&] (float from, float to, float rr, float w, juce::Colour col)
         {

@@ -1,9 +1,9 @@
 # Vector Core test plugin: VST3 + CLAP + Standalone.
 # JUCE and clap-juce-extensions are downloaded at configure time.
 
-# Libraries are pinned to exact commits (the same ones your earlier granular
-# project built with). scripts/fetch-libs.sh puts them in libs/; if libs/ is
-# missing, CMake downloads the same commits itself.
+# Libraries are pinned to exact commits: JUCE 8.0.6, and the clap-juce-extensions
+# commit that supports it on Linux. scripts/fetch-libs.sh puts them in libs/;
+# if libs/ is missing, CMake downloads the same commits itself.
 set(VC_JUCE_COMMIT "51a8a6d7aeae7326956d747737ccf1575e61e209")
 set(VC_CLAP_JUCE_COMMIT "6da5b6dc5b3c342c99409410c2251c3f95a0b761")
 
