@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.h"
+#include "Scales.h"
 #include "State.h"
 #include <cmath>
 #include <array>
@@ -66,6 +67,7 @@ namespace vc
     struct LfoSettings
     {
         bool synced = true; float rateHz = 1.0f; int division = 7; int shape = 0; float phase = 0.0f;
+        double beatsOverride = 0.0;   // > 0: cycle length in beats (gear-linked), instead of 'division'
     };
 
     class Lfo
@@ -74,12 +76,19 @@ namespace vc
         void reset (uint32_t seed) noexcept
         {
             rng.seed (seed); clock = {}; lastCycle = -1; held = prevHeld = rng.uniform();
-            currentShape = prevShape = 0; xfade = 1.0f;
+            currentShape = prevShape = 0; xfade = 1.0f; curBeats = 0.0; beatsFade = 1.0f;
         }
 
         float tick (const LfoSettings& s, const Transport& t, double ppq, double dt) noexcept
         {
-            const double beats = kDivisionBeats[clampDiv (s.division)];
+            const double beats = s.beatsOverride > 0.0 ? s.beatsOverride : kDivisionBeats[clampDiv (s.division)];
+            // A new cycle length while locked to the host would jump the phase:
+            // crossfade from the old length (also host-locked) to the new one.
+            if (curBeats > 0.0 && beats != curBeats && s.synced && t.isPlaying)
+            {
+                prevBeats = curBeats; beatsFade = 0.0f;
+            }
+            curBeats = beats;
             const double pos = clock.advance (s.synced, s.rateHz, beats, t, ppq, dt) + s.phase;
             const auto cycle = (int64_t) std::floor (pos);
             const float ph = float (pos - std::floor (pos));
@@ -95,12 +104,21 @@ namespace vc
                 xfade = std::fmin (1.0f, xfade + float (dt / 0.03));   // 30 ms crossfade between shapes
                 v = v * xfade + shapeValue (prevShape, ph) * (1.0f - xfade);
             }
+            if (beatsFade < 1.0f)
+            {
+                beatsFade = std::fmin (1.0f, beatsFade + float (dt / 0.06));   // 60 ms between cycle lengths
+                const double prevPos = ppq / prevBeats + clock.syncShift + s.phase;
+                const float prevPh = float (prevPos - std::floor (prevPos));
+                v = v * beatsFade + shapeValue (currentShape, prevPh) * (1.0f - beatsFade);
+            }
             return v;
         }
 
+        double cycleBeats() const noexcept { return curBeats; }
+
         void retrigger (const LfoSettings& s, const Transport& t, double ppq) noexcept
         {
-            clock.retrigger (s.synced, t, ppq, kDivisionBeats[clampDiv (s.division)]);
+            clock.retrigger (s.synced, t, ppq, s.beatsOverride > 0.0 ? s.beatsOverride : kDivisionBeats[clampDiv (s.division)]);
         }
 
     private:
@@ -129,6 +147,8 @@ namespace vc
         float held = 0.5f, prevHeld = 0.5f;
         int currentShape = 0, prevShape = 0;
         float xfade = 1.0f;
+        double curBeats = 0.0, prevBeats = 1.0;
+        float beatsFade = 1.0f;
     };
 
     // ---- MSEG (multi-segment envelope / drawn LFO) ---------------------------

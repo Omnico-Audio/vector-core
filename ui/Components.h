@@ -1,14 +1,32 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_audio_processors/juce_audio_processors.h>
 #include "vc/VectorCore.h"
+#include "vcdsp/TestDsp.h"
 #include <deque>
 #include <functional>
 
-class VectorTestProcessor;
-
 namespace ui
 {
+    struct ParamText { juce::String name, value, help; };
+
+    // What the shared components need from a plugin. Every Vector Core plugin's
+    // processor implements this, so the XY pad, knobs, MSEG editor and readout
+    // work unchanged in each plugin.
+    class Host
+    {
+    public:
+        virtual ~Host() = default;
+        virtual vc::VectorCore& core() = 0;
+        virtual juce::CriticalSection& stateLock() = 0;          // guards edits to core().state()
+        virtual juce::AudioProcessorValueTreeState& params() = 0; // must hold "x" and "y"
+        virtual vcdsp::Meters& meters() = 0;
+        // Name, value text and help for a parameter. Plugins override this where a
+        // parameter's meaning depends on context (e.g. ORRERY's slot settings).
+        virtual ParamText describe (int param, float norm);
+    };
+
     struct Colours
     {
         static inline const juce::Colour background { 0xff101216 };
@@ -26,7 +44,7 @@ namespace ui
     class XYPad : public juce::Component
     {
     public:
-        explicit XYPad (VectorTestProcessor& p);
+        explicit XYPad (Host& p);
 
         void update (const vc::Telemetry& t);   // called by the editor's timer
         void paint (juce::Graphics&) override;
@@ -44,7 +62,7 @@ namespace ui
         void setHostXY (juce::Point<float> field, bool begin, bool end);
         void showNodeMenu (int node, juce::Point<float> field);
 
-        VectorTestProcessor& proc;
+        Host& proc;
         vc::Telemetry last;
         std::deque<juce::Point<float>> trail;
         bool draggingPuck = false;
@@ -60,7 +78,7 @@ namespace ui
     class ModKnob : public juce::Component
     {
     public:
-        ModKnob (VectorTestProcessor& p, int paramIndex);
+        ModKnob (Host& p, int paramIndex);
 
         void update (const vc::Telemetry& t);
         void paint (juce::Graphics&) override;
@@ -83,7 +101,7 @@ namespace ui
         void showMenu();
         int  lastRouteForParam() const;
 
-        VectorTestProcessor& proc;
+        Host& proc;
         int param;
         float live = 0.0f, base = 0.0f;
         float dragStartValue = 0.0f, dragStartDepth = 0.0f;
@@ -96,7 +114,7 @@ namespace ui
     class MsegEditor : public juce::Component
     {
     public:
-        explicit MsegEditor (VectorTestProcessor& p);
+        explicit MsegEditor (Host& p);
         void update (const vc::Telemetry& t);
         void paint (juce::Graphics&) override;
         void resized() override;
@@ -115,7 +133,7 @@ namespace ui
         void edit (std::function<void (vc::MsegShape&)> change);
         juce::File shapesFolder() const;
 
-        VectorTestProcessor& proc;
+        Host& proc;
         int index = 0;
         float phase = 0.0f;
         int dragPoint = -1, dragSegment = -1;
@@ -132,18 +150,50 @@ namespace ui
     class ReadoutPanel : public juce::Component
     {
     public:
-        explicit ReadoutPanel (VectorTestProcessor& p) : proc (p) {}
+        explicit ReadoutPanel (Host& p) : proc (p) {}
         void setFocus (int paramIndex, juce::String silentNote) { focus = paramIndex; silent = std::move (silentNote); repaint(); }
         void setHelpMode (bool on) { helpMode = on; repaint(); }
         void update (const vc::Telemetry& t);
         void paint (juce::Graphics&) override;
     private:
-        VectorTestProcessor& proc;
+        Host& proc;
         int focus = -1;
         juce::String silent;
         bool helpMode = false;
         float live = 0.0f, inLevel = 0.0f, outLevel = 0.0f;
         int clipHold = 0, limitHold = 0;
+    };
+
+    // Records the host X/Y (what the user drags) over pathBeats while the
+    // transport plays, then hands the path to the core and switches to playback.
+    class PathRecorder
+    {
+    public:
+        explicit PathRecorder (Host& h) : host (h) {}
+        void arm (bool on) { armed = on; recording = false; points.clear(); phases.clear(); }
+        bool isArmed() const noexcept { return armed; }
+        // Call from the editor timer. Returns true when a path was just stored.
+        bool update (const vc::Telemetry& t);
+    private:
+        Host& host;
+        bool armed = false, recording = false;
+        double startPpq = 0.0;
+        std::vector<juce::Point<float>> points;
+        std::vector<double> phases;
+    };
+
+    // A grid of ModKnobs for a list of parameters (used for tabbed pages).
+    class KnobPage : public juce::Component
+    {
+    public:
+        KnobPage (Host& h, const std::vector<int>& params, int columns);
+        void update (const vc::Telemetry& t) { for (auto* k : knobs) k->update (t); }
+        void resized() override;
+        ModKnob* knobFor (int param) const;
+        std::function<void (int)> onFocus;
+        juce::OwnedArray<ModKnob> knobs;
+    private:
+        int cols;
     };
 
     // Small horizontal meter for a modulation source.

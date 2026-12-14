@@ -16,8 +16,7 @@ namespace vcdsp
     public:
         struct Ids { int gain, drive, cutoff, resonance, filterType, delayTime, feedback, delayMix, mix, inGain, outGain; };
 
-        // Live metering for the GUI (written by the audio thread, read and reset by the GUI).
-        struct Meters { std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f }; std::atomic<bool> inputClipped { false }, limiting { false }; };
+        using Meters = vcdsp::Meters;
 
         TestEngine() : core (std::make_unique<vc::VectorCore>())
         {

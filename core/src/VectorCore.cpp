@@ -61,7 +61,13 @@ namespace vc
             x.shape = addParam (ParamSpec::make (id, name, 0, int (LfoShape::Count) - 1, 0, 1, int (LfoShape::Count)));
             std::snprintf (id, sizeof id, "lfo%d.phase", i + 1); std::snprintf (name, sizeof name, "LFO %d phase", i + 1);
             x.phase = addParam (ParamSpec::make (id, name, 0, 1, 0));
+            std::snprintf (id, sizeof id, "lfo%d.gear", i + 1);  std::snprintf (name, sizeof name, "LFO %d gear link", i + 1);
+            x.gear = addParam (ParamSpec::make (id, name, 0, 1, 0, 1, 2));
+            std::snprintf (id, sizeof id, "lfo%d.ratio", i + 1); std::snprintf (name, sizeof name, "LFO %d ratio", i + 1);
+            x.ratio = addParam (ParamSpec::make (id, name, 0, kNumRatios - 1, 5, 1, kNumRatios));
         }
+        gearIdx.division = addParam (ParamSpec::make ("gear.div", "Gear master cycle", 0, kNumDivisions - 1, 2, 1, kNumDivisions));
+        gearIdx.scale = addParam (ParamSpec::make ("gear.scale", "Gear speed", 0, kNumGearScales - 1, 4, 1, kNumGearScales));
         for (int i = 0; i < kNumMsegs; ++i)
         {
             auto& x = msegIdx[size_t (i)];
@@ -104,7 +110,11 @@ namespace vc
             help (x.div, "Cycle length in musical time. Used when Sync is on.");
             help (x.shape, "Waveform. Changing it crossfades over 30 ms, so it can be morphed or modulated without clicks.");
             help (x.phase, "Shifts where the cycle starts.");
+            help (x.gear, "On: the LFO is linked to the gear set and runs at its Ratio of the master cycle, always in phase with the other linked LFOs.");
+            help (x.ratio, "Speed relative to the master cycle, as cycles : master cycles. 3:2 runs three cycles in the time of two.");
         }
+        help (gearIdx.division, "Length of the master cycle that every gear-linked LFO is measured against.");
+        help (gearIdx.scale, "Speeds every gear-linked LFO up or down together. Changes crossfade, so the set stays locked to the host.");
         for (auto& x : msegIdx)
         {
             help (x.sync, "On: the shape follows the host tempo (Division). Off: it runs free (Rate).");
@@ -304,6 +314,14 @@ namespace vc
         {
             const auto& x = lfoIdx[size_t (i)];
             LfoSettings ls { boolOf (x.sync), plainOf (x.rate), intOf (x.div), intOf (x.shape), plainOf (x.phase) };
+            if (boolOf (x.gear))
+            {
+                ls.synced = true;   // gears always follow the host tempo
+                const double master = kDivisionBeats[std::max (0, std::min (kNumDivisions - 1, intOf (gearIdx.division)))];
+                const double ratio = kRatioSpeed[std::max (0, std::min (kNumRatios - 1, intOf (x.ratio)))];
+                const double scale = kGearScale[std::max (0, std::min (kNumGearScales - 1, intOf (gearIdx.scale)))];
+                ls.beatsOverride = master / (ratio * scale);
+            }
             const uint64_t bit = 1ull << (SrcLfo1 + i);
             if ((transient && (s.retriggerOnTransient & bit)) || (noteOnNow && (s.retriggerOnNote & bit)))
                 lfos[size_t (i)].retrigger (ls, transport, tickPpq);

@@ -1,5 +1,4 @@
 #include "Components.h"
-#include "PluginProcessor.h"
 
 namespace ui
 {
@@ -7,7 +6,7 @@ namespace ui
     // XYPad
     // =====================================================================
 
-    XYPad::XYPad (VectorTestProcessor& p) : proc (p) {}
+    XYPad::XYPad (Host& p) : proc (p) {}
 
     juce::Point<float> XYPad::toScreen (float x, float y) const
     {
@@ -240,7 +239,12 @@ namespace ui
         const float v = spec.toPlain (norm);
         auto hz = [] (float f) { return f >= 1000.0f ? juce::String (f / 1000.0f, 2) + " kHz" : juce::String (f, f < 10.0f ? 2 : 0) + " Hz"; };
         if (id.endsWith (".div")) return vc::kDivisionNames[juce::jlimit (0, vc::kNumDivisions - 1, spec.toIndex (norm))];
-        if (id.endsWith (".sync") || id.endsWith (".oneshot") || id.endsWith (".rms")) return v >= 0.5f ? "On" : "Off";
+        if (id.endsWith (".sync") || id.endsWith (".oneshot") || id.endsWith (".rms") || id.endsWith (".gear")) return v >= 0.5f ? "On" : "Off";
+        if (id.endsWith (".ratio")) return vc::kRatioNames[juce::jlimit (0, vc::kNumRatios - 1, spec.toIndex (norm))];
+        if (id == "gear.scale") return vc::kGearScaleNames[juce::jlimit (0, vc::kNumGearScales - 1, spec.toIndex (norm))];
+        if (id == "gear.div") return vc::kDivisionNames[juce::jlimit (0, vc::kNumDivisions - 1, spec.toIndex (norm))];
+        if (id == "scale") return vc::kScaleNames[juce::jlimit (0, vc::kNumScales - 1, spec.toIndex (norm))];
+        if (id.startsWith ("seq") && ! id.contains (".")) return (v > 0.0f ? "+" : "") + juce::String (int (std::lround (v))) + " steps";
         if (id == "ftype") { const char* t[] = { "Low-pass", "Band-pass", "High-pass" }; return t[juce::jlimit (0, 2, spec.toIndex (norm))]; }
         if (id.endsWith (".shape")) { const char* t[] = { "Sine", "Triangle", "Saw up", "Saw down", "Square", "Sample and hold", "Smooth random" };
                                       return t[juce::jlimit (0, 6, spec.toIndex (norm))]; }
@@ -253,11 +257,17 @@ namespace ui
         return juce::String (v, 2);
     }
 
+    ParamText Host::describe (int param, float norm)
+    {
+        const auto& spec = core().spec (param);
+        return { spec.name, formatValue (spec, norm), spec.help };
+    }
+
     // =====================================================================
     // ModKnob
     // =====================================================================
 
-    ModKnob::ModKnob (VectorTestProcessor& p, int paramIndex) : proc (p), param (paramIndex)
+    ModKnob::ModKnob (Host& p, int paramIndex) : proc (p), param (paramIndex)
     {
         setRepaintsOnMouseActivity (true);
     }
@@ -293,7 +303,6 @@ namespace ui
     void ModKnob::paint (juce::Graphics& g)
     {
         auto area = getLocalBounds().toFloat();
-        const auto& spec = proc.core().spec (param);
         const auto& s = proc.core().state();
         const bool locked = s.isLocked[size_t (param)] != 0;
 
@@ -343,11 +352,12 @@ namespace ui
         g.setColour (Colours::text);
         g.drawLine (c.x, c.y, c.x + (radius - 14.0f) * std::cos (pa), c.y + (radius - 14.0f) * std::sin (pa), 2.0f);
 
+        const auto text = proc.describe (param, live);
         g.setFont (12.0f);
         g.setColour (Colours::text);
-        g.drawText (juce::String (spec.name) + (locked ? " (locked)" : ""), labelArea.removeFromTop (15.0f), juce::Justification::centred);
+        g.drawText (text.name + (locked ? " (locked)" : ""), labelArea.removeFromTop (15.0f), juce::Justification::centred);
         g.setColour (Colours::dim);
-        g.drawText (formatValue (spec, live) + (s.presetHold[size_t (param)] ? "  (held)" : ""), labelArea, juce::Justification::centred);
+        g.drawText (text.value + (s.presetHold[size_t (param)] ? "  (held)" : ""), labelArea, juce::Justification::centred);
         if (silentNote.isNotEmpty()) g.endTransparencyLayer();
     }
 
@@ -451,7 +461,7 @@ namespace ui
     // MsegEditor
     // =====================================================================
 
-    MsegEditor::MsegEditor (VectorTestProcessor& p) : proc (p)
+    MsegEditor::MsegEditor (Host& p) : proc (p)
     {
         for (int i = 0; i < vc::kNumMsegs; ++i) selector.addItem ("MSEG " + juce::String (i + 1), i + 1);
         selector.onChange = [this] { selectMseg (selector.getSelectedId() - 1); };
@@ -674,7 +684,7 @@ namespace ui
     void ReadoutPanel::update (const vc::Telemetry& t)
     {
         if (focus >= 0) live = t.finalNorm[size_t (focus)];
-        auto& m = proc.getEngine().meters();
+        auto& m = proc.meters();
         const float in = m.inPeak.exchange (0.0f), out = m.outPeak.exchange (0.0f);
         inLevel = juce::jmax (in, inLevel * 0.9f);     // fast attack, ~0.5 s fall at 60 Hz
         outLevel = juce::jmax (out, outLevel * 0.9f);
@@ -717,11 +727,11 @@ namespace ui
             g.drawText (helpMode ? "Help is on: hover any control" : "Hover or touch a control", r, juce::Justification::centredLeft);
             return;
         }
-        const auto& spec = proc.core().spec (focus);
+        const auto text = proc.describe (focus, live);
         g.setColour (Colours::dim); g.setFont (12.0f);
-        g.drawText (spec.name, r.removeFromTop (16.0f), juce::Justification::centredLeft);
+        g.drawText (text.name, r.removeFromTop (16.0f), juce::Justification::centredLeft);
         g.setColour (Colours::text); g.setFont (26.0f);
-        g.drawText (formatValue (spec, live), r.removeFromTop (32.0f), juce::Justification::centredLeft);
+        g.drawText (text.value, r.removeFromTop (32.0f), juce::Justification::centredLeft);
         g.setFont (12.0f);
         if (silent.isNotEmpty())
         {
@@ -731,8 +741,78 @@ namespace ui
         if (helpMode)
         {
             g.setColour (Colours::dim);
-            g.drawFittedText (spec.help, r.toNearestInt(), juce::Justification::topLeft, 3);
+            g.drawFittedText (text.help, r.toNearestInt(), juce::Justification::topLeft, 3);
         }
+    }
+
+    // =====================================================================
+    // PathRecorder
+    // =====================================================================
+
+    bool PathRecorder::update (const vc::Telemetry& t)
+    {
+        if (! armed) return false;
+        const double beats = juce::jmax (1.0f, host.core().state().puck.pathBeats);
+        if (! recording)
+        {
+            if (! t.isPlaying) return false;
+            recording = true; startPpq = t.ppq;
+        }
+        phases.push_back (std::fmod (t.ppq / beats, 1.0));
+        points.push_back ({ host.params().getRawParameterValue ("x")->load(), host.params().getRawParameterValue ("y")->load() });
+        if (t.ppq - startPpq < beats && t.isPlaying) return false;
+
+        // Resample onto an even grid over one loop, locked to the host.
+        const int n = 256;
+        const juce::ScopedLock sl (host.stateLock());
+        auto& st = host.core().state();
+        for (int i = 0; i < n; ++i)
+        {
+            const double ph = double (i) / n;
+            size_t best = 0; double bestD = 2.0;
+            for (size_t k = 0; k < phases.size(); ++k)
+            {
+                double d = std::abs (phases[k] - ph); d = juce::jmin (d, 1.0 - d);
+                if (d < bestD) { bestD = d; best = k; }
+            }
+            st.puck.pathX[size_t (i)] = points[best].x;
+            st.puck.pathY[size_t (i)] = points[best].y;
+        }
+        st.puck.pathLength = n;
+        st.puck.pathBeats = float (beats);
+        st.puck.motion = vc::PuckMotion::PathPlay;
+        host.core().commit();
+        arm (false);
+        return true;
+    }
+
+    // =====================================================================
+    // KnobPage
+    // =====================================================================
+
+    KnobPage::KnobPage (Host& h, const std::vector<int>& params, int columns) : cols (juce::jmax (1, columns))
+    {
+        for (int p : params)
+        {
+            auto* k = knobs.add (new ModKnob (h, p));
+            k->onFocus = [this] (int prm) { if (onFocus) onFocus (prm); };
+            addAndMakeVisible (k);
+        }
+    }
+
+    void KnobPage::resized()
+    {
+        const int n = knobs.size();
+        if (n == 0) return;
+        const int rows = (n + cols - 1) / cols;
+        const int w = getWidth() / cols, h = juce::jmin (130, getHeight() / rows);
+        for (int i = 0; i < n; ++i) knobs[i]->setBounds ((i % cols) * w, (i / cols) * h, w, h);
+    }
+
+    ModKnob* KnobPage::knobFor (int param) const
+    {
+        for (auto* k : knobs) if (k->paramIndex() == param) return k;
+        return nullptr;
     }
 
     // =====================================================================

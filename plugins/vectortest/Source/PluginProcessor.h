@@ -2,10 +2,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "vcdsp/TestEngine.h"
+#include "Components.h"
 
 // Host-facing parameters are only the puck position and the 16 macros: every
 // DSP setting lives in the morph snapshots, so automation drives the XY field.
-class VectorTestProcessor : public juce::AudioProcessor
+class VectorTestProcessor : public juce::AudioProcessor, public ui::Host
 {
 public:
     VectorTestProcessor();
@@ -37,11 +38,12 @@ public:
 
     // ---- for the editor (message thread) ----
     vcdsp::TestEngine& getEngine() noexcept { return engine; }
-    vc::VectorCore& core() noexcept { return engine.vector(); }
-    juce::AudioProcessorValueTreeState& params() noexcept { return apvts; }
+    vc::VectorCore& core() noexcept override { return engine.vector(); }
+    juce::AudioProcessorValueTreeState& params() noexcept override { return apvts; }
+    vcdsp::Meters& meters() noexcept override { return engine.meters(); }
     // Serialises edits to the core's editable state between the editor and
     // host state calls (which some hosts make off the message thread).
-    juce::CriticalSection& stateLock() noexcept { return editLock; }
+    juce::CriticalSection& stateLock() noexcept override { return editLock; }
 
     static juce::String macroId (int i) { return "macro" + juce::String (i + 1); }
 

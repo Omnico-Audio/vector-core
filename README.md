@@ -1,14 +1,43 @@
-# Vector Core: build 1
+# Vector Core plugins
 
-This is step 1 of the build order. It contains the shared modulation and XY morph engine that PLEIADIC, ORRERY and SHARD will all use, plus a small test plugin (gain → drive → filter → delay) driven entirely by that engine.
+Omnico Audio's XY-driven effects, all built on one shared engine (Vector Core).
 
 | Folder | What it is | Status |
 |---|---|---|
-| `core/` | Vector Core, framework-free C++17 | Built and tested here: 98 checks pass |
-| `dsp/` | Test DSP (SVF filter, delay, safety limiter) and `TestEngine`, the whole processor without JUCE | Built and tested here |
-| `tests/` | Unit tests (no framework needed) | Run with `ctest` or directly |
-| `tools/render.cpp` | Offline renderer that writes a demo WAV | Used to produce `vector_demo.wav` |
-| `plugin/` | JUCE test plugin: VST3, CLAP, Standalone | Written, **not yet compiled** (see below) |
+| `core/` | Vector Core: morph field, modulation matrix, sources, puck motion, gears, scales. Framework-free C++17 | Tested: 104 checks |
+| `dsp/` | Sound engines without JUCE: `orrery/` (ORRERY) and `vcdsp/` (test plugin) | Tested: 17 ORRERY checks, sanitizer-clean |
+| `ui/` | Interface parts shared by every plugin: XY pad, mod knobs, MSEG editor, readout, knob pages, path recorder | Builds on macOS, Windows, Linux |
+| `plugins/orrery/` | **ORRERY**, the rhythmic modulation processor | VST3, CLAP, Standalone |
+| `plugins/vectortest/` | VectorCoreTest, the engine's test bench (gain, filter, delay) | VST3, CLAP, Standalone |
+| `tests/`, `tools/` | Unit tests and offline renderers (`orrery_render`, `vector_render`) | Run by every GitHub build |
+
+## ORRERY
+
+Three lanes with four slots each. Any slot can hold one of these modules:
+
+- chorus or flanger, up to audio-rate
+- a phaser with up to 32 stages
+- a frequency shifter with spiral feedback
+- a filter: low-pass, band-pass, high-pass, comb or vowel
+- tremolo or auto-pan
+- width, with Haas delay and mono below a set frequency
+- a string-style ensemble
+- a **BBD delay**
+
+**BBD delay.** Its clock darkens long delays the way real chips do, and you can stack up to 4 chips. The feedback loop has a gain guard, so it can bloom past 100% without running away. With *Echo pitch* on, each echo steps through an 8-step sequence in scale steps. In a major chord, 1 step is a third and 2 steps a fifth.
+
+**Routing.** One control blends the lanes from parallel (0), through cross-fed (0.5, where each lane also hears the one before), to series (1). It is continuous, so it can be morphed and modulated like anything else.
+
+**Gears.** LFOs can be linked to a master cycle at musical ratios such as 3:2 or 5:4, so they stay in phase with each other and with the host. *Gear speed* scales the whole set, and changes crossfade without a jump.
+
+**Master section.** High-pass, low-pass, glue compressor, dry/wet, input and output gain, and a safety limiter.
+
+**Orbit demo.** This is the default patch. The X axis sets gear speed, from half speed on the left to double on the right. The Y axis sets intensity: every route's depth grows toward the top. The puck orbits once every 4 bars, so the effect moves as soon as you open it.
+
+**Interface.**
+- The slot grid shows each slot's live mix. Click a slot to edit it, or right-click to choose its module.
+- Tabs hold the slot settings, lanes and master, gears, echo pitch, and the MSEG editor.
+- A knob that currently does nothing dims and says why. For example, echo-pitch knobs dim when no BBD has Echo pitch on.
 
 ## Getting a build: GitHub does it for you
 
@@ -29,6 +58,8 @@ You don't need to run CMake on your own machine. Every push to GitHub builds the
 
 3. Open the repository's **Actions** tab. The **Build** run takes about 10 to 20 minutes, most of it compiling JUCE. When it's green, each platform's zip is under **Artifacts** at the bottom of the run.
 
+Each run produces `ORRERY-<platform>.zip` and `VectorCoreTest-<platform>.zip`.
+
 **Publishing a release:**
 
 ```bash
@@ -36,7 +67,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-When that run finishes, the **Releases** page has `VectorCoreTest-macOS.zip`, `VectorCoreTest-Windows.zip` and `VectorCoreTest-Linux.zip`. `INSTALL.md`, which is also inside each zip, says where the files go.
+When that run finishes, the **Releases** page has both plugins' zips for macOS, Windows and Linux. `INSTALL.md`, which is also inside each zip, says where the files go.
+
+You can also create the release on GitHub: open **Releases**, choose **Draft a new release**, type a new tag such as `v0.2.0`, and publish. The build then attaches the zips.
 
 **If a run fails:** open the red step and copy its last 30 or so lines to me. Compile errors appear in the **Build** step.
 

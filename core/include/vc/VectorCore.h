@@ -102,7 +102,8 @@ namespace vc
         uint32_t discreteChangeCount (int p) const noexcept { return discreteChanges[size_t (p)]; }
 
         // Indices of the core's own parameters (source settings), for GUIs.
-        struct LfoIdx { int sync, rate, div, shape, phase; };
+        struct LfoIdx { int sync, rate, div, shape, phase, gear, ratio; };
+        struct GearIdx { int division, scale; };
         struct MsegIdx { int sync, rate, div, oneShot, humanize; };
         struct StepIdx { int div, length, swing; };
         struct FollowIdx { int attack, release, gain, rms, hp, lp, sensitivity; };
@@ -112,6 +113,7 @@ namespace vc
         std::array<StepIdx, kNumStepLanes> stepIdx {};
         FollowIdx followIdx {};
         RandIdx randIdx {};
+        GearIdx gearIdx {};
         int firstPluginParam() const noexcept { return numCoreParams; }
 
     private:

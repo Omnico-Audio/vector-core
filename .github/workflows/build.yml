@@ -1,4 +1,4 @@
-# Builds VectorCoreTest for macOS (Apple Silicon + Intel), Windows and Linux on
+# Builds every plugin (ORRERY, VectorCoreTest) for macOS (Apple Silicon + Intel), Windows and Linux on
 # every push. Pushing a tag such as v0.1.0 also publishes a GitHub Release with
 # one zip per platform.
 name: Build
@@ -57,7 +57,7 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target VectorCoreTest_VST3 VectorCoreTest_CLAP VectorCoreTest_Standalone vector_core_tests vector_render
+        run: cmake --build build --config Release --parallel --target Orrery_VST3 Orrery_CLAP Orrery_Standalone VectorCoreTest_VST3 VectorCoreTest_CLAP VectorCoreTest_Standalone vector_core_tests orrery_tests vector_render orrery_render
 
       - name: Unit tests
         run: ctest --test-dir build -C Release --output-on-failure
@@ -65,18 +65,20 @@ jobs:
       - name: Ad-hoc sign (macOS)
         if: runner.os == 'macOS'
         run: |
-          A=build/plugin/VectorCoreTest_artefacts/Release
-          for b in "$A/VST3/VectorCoreTest.vst3" "$A/CLAP/VectorCoreTest.clap" "$A/Standalone/VectorCoreTest.app"; do
-            codesign --force --deep --sign - "$b"
+          for p in orrery/Orrery/ORRERY vectortest/VectorCoreTest/VectorCoreTest; do
+            IFS=/ read dir target product <<< "$p"
+            A="build/plugins/$dir/${target}_artefacts/Release"
+            for b in "$A/VST3/$product.vst3" "$A/CLAP/$product.clap" "$A/Standalone/$product.app"; do
+              codesign --force --deep --sign - "$b"
+            done
           done
 
-      # pluginval loads the VST3 and stress-tests it the way a DAW would.
-      # Reported, but does not block the release while the plugin is young.
+      # pluginval loads each VST3 and stress-tests it the way a DAW would.
+      # Reported, but does not block the release while the plugins are young.
       - name: pluginval
         continue-on-error: true
         shell: bash
         run: |
-          A=build/plugin/VectorCoreTest_artefacts/Release
           case "${{ runner.os }}" in
             macOS)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
                      unzip -q pv.zip; PV=pluginval.app/Contents/MacOS/pluginval ;;
@@ -85,31 +87,38 @@ jobs:
             Linux)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
                      unzip -q pv.zip; PV="xvfb-run -a ./pluginval" ;;
           esac
-          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate "$A/VST3/VectorCoreTest.vst3"
+          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/orrery/Orrery_artefacts/Release/VST3/ORRERY.vst3
+          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/vectortest/VectorCoreTest_artefacts/Release/VST3/VectorCoreTest.vst3
 
       - name: Package
         shell: bash
         run: |
-          A=build/plugin/VectorCoreTest_artefacts/Release
-          OUT="VectorCoreTest-${{ matrix.name }}"
-          mkdir -p "$OUT"
-          cp -R "$A/VST3/VectorCoreTest.vst3" "$OUT/"
-          cp -R "$A/CLAP/VectorCoreTest.clap" "$OUT/"
-          cp -R "$A/Standalone/"* "$OUT/"
-          cp INSTALL.md "$OUT/"
-          ./build/vector_render "$OUT/vector_demo.wav" 16 2>/dev/null || ./build/Release/vector_render.exe "$OUT/vector_demo.wav" 16
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            ditto -c -k --keepParent "$OUT" "$OUT.zip"        # keeps app/plugin bundles intact
-          elif [ "${{ runner.os }}" = "Windows" ]; then
-            7z a -tzip "$OUT.zip" "$OUT" > /dev/null
-          else
-            zip -qry "$OUT.zip" "$OUT"
-          fi
+          render () {   # render <tool> <out.wav> <seconds>
+            if [ -x "./build/$1" ]; then "./build/$1" "$2" "$3"; else "./build/Release/$1.exe" "$2" "$3"; fi
+          }
+          for p in orrery/Orrery/ORRERY/orrery_render/20 vectortest/VectorCoreTest/VectorCoreTest/vector_render/16; do
+            IFS=/ read dir target product tool secs <<< "$p"
+            A="build/plugins/$dir/${target}_artefacts/Release"
+            OUT="$product-${{ matrix.name }}"
+            mkdir -p "$OUT"
+            cp -R "$A/VST3/$product.vst3" "$OUT/"
+            cp -R "$A/CLAP/$product.clap" "$OUT/"
+            cp -R "$A/Standalone/"* "$OUT/"
+            sed "s/VectorCoreTest/$product/g" INSTALL.md > "$OUT/INSTALL.md"
+            render "$tool" "$OUT/${product}_demo.wav" "$secs"
+            if [ "${{ runner.os }}" = "macOS" ]; then
+              ditto -c -k --keepParent "$OUT" "$OUT.zip"        # keeps app/plugin bundles intact
+            elif [ "${{ runner.os }}" = "Windows" ]; then
+              7z a -tzip "$OUT.zip" "$OUT" > /dev/null
+            else
+              zip -qry "$OUT.zip" "$OUT"
+            fi
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VectorCoreTest-${{ matrix.name }}
-          path: VectorCoreTest-${{ matrix.name }}.zip
+          name: builds-${{ matrix.name }}
+          path: '*-${{ matrix.name }}.zip'
 
   release:
     name: Publish release

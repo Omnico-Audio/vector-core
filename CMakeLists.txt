@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(VC_BUILD_TESTS  "Build the Vector Core unit tests and render tool" ON)
-option(VC_BUILD_PLUGIN "Build the JUCE test plugin (downloads JUCE and clap-juce-extensions)" ON)
+option(VC_BUILD_PLUGIN "Build the JUCE plugins (needs libs/ or downloads JUCE and clap-juce-extensions)" ON)
 
 # ---- Vector Core: framework-free library --------------------------------------
 add_library(vector_core STATIC core/src/VectorCore.cpp)
@@ -26,9 +26,18 @@ if(VC_BUILD_TESTS)
 
     add_executable(vector_render tools/render.cpp)
     target_link_libraries(vector_render PRIVATE vector_core)
+
+    add_executable(orrery_tests tests/test_orrery.cpp)
+    target_link_libraries(orrery_tests PRIVATE vector_core)
+    add_test(NAME orrery_tests COMMAND orrery_tests)
+
+    add_executable(orrery_render tools/orrery_render.cpp)
+    target_link_libraries(orrery_render PRIVATE vector_core)
 endif()
 
-# ---- JUCE test plugin (VST3 + CLAP + Standalone) --------------------------------
+# ---- Plugins (VST3 + CLAP + Standalone each) -------------------------------------
 if(VC_BUILD_PLUGIN)
-    add_subdirectory(plugin)
+    include(cmake/Libs.cmake)
+    add_subdirectory(plugins/vectortest)
+    add_subdirectory(plugins/orrery)
 endif()

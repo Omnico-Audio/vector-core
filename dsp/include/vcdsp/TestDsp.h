@@ -3,11 +3,19 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <vector>
 
 namespace vcdsp
 {
+    // Live metering for GUIs: written by the audio thread, read and reset by the GUI.
+    struct Meters
+    {
+        std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
+        std::atomic<bool> inputClipped { false }, limiting { false };
+    };
+
     // Ramps linearly from the previous control value to the new one across a control block.
     struct Ramp
     {

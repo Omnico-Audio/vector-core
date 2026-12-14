@@ -457,6 +457,40 @@ static void testGainAndMeters()
     CHECK (missing == 0);   // every setting explains itself in help mode
 }
 
+static void testGears()
+{
+    std::printf ("gear-linked LFOs and scales\n");
+    VectorCore c;
+    auto& s = c.state();
+    auto setAll = [&] (int p, float plain) { for (int n = 0; n < 4; ++n) s.values[size_t (n)][size_t (p)] = c.spec (p).toNormalized (plain); };
+    setAll (c.lfoIdx[0].gear, 1); setAll (c.lfoIdx[1].gear, 1);
+    setAll (c.lfoIdx[0].ratio, 5);    // 1:1
+    setAll (c.lfoIdx[1].ratio, 11);   // 2:1
+    setAll (c.gearIdx.division, 2);   // master = 1 bar (4 beats)
+    c.commit(); c.prepare (48000, 256);
+    static float z[32] {}; const float* ch[1] = { z };
+    auto at = [&] (double ppq) { c.beginBlock (playing (ppq)); c.tick (ch, 1, 0, 1); c.endBlock(); };
+    at (1.0);   // a quarter of the master cycle
+    CHECK_NEAR (c.sourceValue (SrcLfo1), 0.5, 1e-3);   // sine at phase 0.25
+    CHECK_NEAR (c.sourceValue (SrcLfo2), 1.0, 1e-3);   // twice as fast: phase 0.5
+
+    // Changing the gear speed while playing crossfades: no jump between ticks.
+    double ppq = 0.3; float prev = 0.0f, worst = 0.0f;
+    for (int i = 0; i < 4000; ++i)
+    {
+        if (i == 2000) { setAll (c.gearIdx.scale, 7); c.commit(); }   // x1 -> x3
+        c.beginBlock (playing (ppq)); c.tick (ch, 1, 0, 32); c.endBlock();
+        const float v = c.sourceValue (SrcLfo1);
+        if (i > 0) worst = std::fmax (worst, std::fabs (v - prev));
+        prev = v; ppq += 32.0 / 48000.0 * 2.0;
+    }
+    CHECK (worst < 0.02f);   // largest step between 0.67 ms ticks
+
+    CHECK (scaleStepsToSemitones (int (Scale::Minor), 2) == 3);
+    CHECK (scaleStepsToSemitones (int (Scale::MinorPentatonic), -1) == -2);
+    CHECK (scaleStepsToSemitones (int (Scale::Chromatic), 7) == 7);
+}
+
 int main()
 {
     testParams();
@@ -475,6 +509,7 @@ int main()
     testMsegAddOns();
     testPresetHolds();
     testGainAndMeters();
+    testGears();
     std::printf ("\n%d checks, %d failures\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }
