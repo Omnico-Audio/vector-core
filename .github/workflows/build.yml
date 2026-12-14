@@ -22,7 +22,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-latest
+            os: macos-15-intel   # Intel runner, builds a universal (arm64 + x86_64) plugin; arm64 runners are often unavailable
           - name: Windows
             os: windows-latest
           - name: Linux
