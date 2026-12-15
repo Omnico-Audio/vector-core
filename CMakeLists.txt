@@ -33,6 +33,13 @@ if(VC_BUILD_TESTS)
 
     add_executable(orrery_render tools/orrery_render.cpp)
     target_link_libraries(orrery_render PRIVATE vector_core)
+
+    add_executable(apep_tests tests/test_apep.cpp)
+    target_link_libraries(apep_tests PRIVATE vector_core)
+    add_test(NAME apep_tests COMMAND apep_tests)
+
+    add_executable(apep_render tools/apep_render.cpp)
+    target_link_libraries(apep_render PRIVATE vector_core)
 endif()
 
 # ---- Plugins (VST3 + CLAP + Standalone each) -------------------------------------
@@ -40,4 +47,5 @@ if(VC_BUILD_PLUGIN)
     include(cmake/Libs.cmake)
     add_subdirectory(plugins/vectortest)
     add_subdirectory(plugins/orrery)
+    add_subdirectory(plugins/apep)
 endif()

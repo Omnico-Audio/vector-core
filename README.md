@@ -5,11 +5,40 @@ Omnico Audio's XY-driven effects, all built on one shared engine (Vector Core).
 | Folder | What it is | Status |
 |---|---|---|
 | `core/` | Vector Core: morph field, modulation matrix, sources, puck motion, gears, scales. Framework-free C++17 | Tested: 104 checks |
-| `dsp/` | Sound engines without JUCE: `orrery/` (ORRERY) and `vcdsp/` (test plugin) | Tested: 17 ORRERY checks, sanitizer-clean |
+| `dsp/` | Sound engines without JUCE: `apep/`, `orrery/`, `vcdsp/` (test plugin) | Tested: 30 APEP and 17 ORRERY checks, sanitizer-clean |
 | `ui/` | Interface parts shared by every plugin: XY pad, mod knobs, MSEG editor, readout, knob pages, path recorder | Builds on macOS, Windows, Linux |
+| `plugins/apep/` | **APEP**, layered distortion with a mastering clipper | VST3, CLAP, Standalone |
 | `plugins/orrery/` | **ORRERY**, the rhythmic modulation processor | VST3, CLAP, Standalone |
 | `plugins/vectortest/` | VectorCoreTest, the engine's test bench (gain, filter, delay) | VST3, CLAP, Standalone |
-| `tests/`, `tools/` | Unit tests and offline renderers (`orrery_render`, `vector_render`) | Run by every GitHub build |
+| `tests/`, `tools/` | Unit tests and offline renderers (`apep_render`, `orrery_render`, `vector_render`) | Run by every GitHub build |
+
+## APEP
+
+Distortion split two ways: into 3 bands, and each band into **transient** and **body**. That makes up to 6 cells. A grid setting chooses single band, 3 bands, or all 6.
+
+**Each cell:**
+- Band edges that can overlap or leave gaps, and an optional *refilter* that applies the edges again after the distortion.
+- A **morph through four transfer curves**, chosen from: tube, tape, diode, hard clip, sine fold, triangle fold, Chebyshev, rectifier, bitcrush.
+- Drive, bias, and AM and bias modulation inside the distortion. With *Track* on, the modulation follows the input's pitch, so its sidebands stay in tune.
+- Tuned feedback that rings at a chosen note, held by a loop-gain guard.
+- Level and stereo width.
+- **Cross-modulation:** another cell can push this cell's drive, ring its bias, or duck it.
+
+**Aliasing.** Every curve except bitcrush uses antiderivative anti-aliasing (ADAA), with 1x to 16x oversampling on top. In the tests, ADAA with 2x oversampling has 62 dB less aliasing than naive clipping.
+
+**Master section.**
+- Mono below a set frequency, a tilt EQ, and dry/wet. The dry signal is delayed to match the oversampled wet, so partial mixes don't comb-filter.
+- A **mastering clipper**: drive, a knee that morphs from hard to soft, a ceiling, true-peak control, delta listening, and loudness matching. In the tests the true peak stays within 0.05 dB of the ceiling.
+
+**Latency modes.**
+- *Zero:* about 6 samples, from the oversampling filters.
+- *Lookahead:* 2 ms more, so transients are caught early and true peaks are held exactly.
+
+The plugin reports its latency to the host whenever the mode or the oversampling changes.
+
+**Coils demo.** The four corners are Warm (tube), Fold (sine fold with pitch-tracked bias modulation), Crush (bitcrush) and Melt (tape with tuned feedback). The puck's speed drives the low band's push on the high band.
+
+**Interface.** The cell grid shows each cell's blended curve and its heat. The curve view draws the selected cell's live transfer curve as the morph and modulation move it.
 
 ## ORRERY
 
@@ -58,7 +87,7 @@ You don't need to run CMake on your own machine. Every push to GitHub builds the
 
 3. Open the repository's **Actions** tab. The **Build** run takes about 10 to 20 minutes, most of it compiling JUCE. When it's green, each platform's zip is under **Artifacts** at the bottom of the run.
 
-Each run produces `ORRERY-<platform>.zip` and `VectorCoreTest-<platform>.zip`.
+Each run produces `APEP-<platform>.zip`, `ORRERY-<platform>.zip` and `VectorCoreTest-<platform>.zip`.
 
 **Publishing a release:**
 
