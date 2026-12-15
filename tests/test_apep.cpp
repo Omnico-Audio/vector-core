@@ -137,7 +137,7 @@ static double truePeak (const std::vector<float>& x, size_t from)
 static void testClipperAndTruePeak()
 {
     std::printf ("mastering clipper: ceiling and true peak\n");
-    for (int mode = 0; mode < 2; ++mode)
+    for (int mode = 0; mode < 3; ++mode)
     {
         ApepEngine e;
         const auto& ids = e.paramIds();
@@ -152,20 +152,71 @@ static void testClipperAndTruePeak()
         float sp = 0; for (size_t i = 2000; i < out.size(); ++i) sp = std::max (sp, std::fabs (out[i]));
         const double tp = truePeak (out, 4000);
         const double ceil = std::pow (10.0, -1.0 / 20.0);
-        std::printf ("    %s: sample peak %.2f dBFS, true peak %.2f dBFS (ceiling -1.00)\n", mode ? "lookahead" : "zero latency",
+        std::printf ("    %s: sample peak %.2f dBFS, true peak %.2f dBFS (ceiling -1.00)\n", mode == 2 ? "linear phase" : (mode ? "lookahead" : "zero latency"),
                      20 * std::log10 (sp), 20 * std::log10 (tp));
         CHECK (sp <= ceil * 1.0001);
         CHECK (tp <= ceil * std::pow (10.0, (mode ? 0.15 : 0.5) / 20.0));   // within 0.15 dB with lookahead, 0.5 dB without
     }
 }
 
+// Linear-phase oversampling: the round trip is a pure delay (same at every frequency).
+static void testLinearPhase()
+{
+    std::printf ("linear-phase oversampling is a pure delay\n");
+    auto delayAt = [] (int factor, bool linear, double hz, double& gain)
+    {
+        Oversampler os; os.setup (factor, kSr, linear);
+        const int n = 56000;   // 48000 measured samples: whole cycles of both tones
+        double re = 0, im = 0, rin = 0, iin = 0;
+        double buf[Oversampler::kMaxFactor];
+        for (int i = 0; i < n; ++i)
+        {
+            const double x = 0.5 * std::sin (kTau * hz * i / kSr);
+            os.upsample (x, buf);
+            const double y = os.downsample (buf);
+            if (i >= 8000)
+            {
+                const double c = std::cos (kTau * hz * i / kSr), sn = std::sin (kTau * hz * i / kSr);
+                re += y * c; im += y * sn; rin += x * c; iin += x * sn;
+            }
+        }
+        gain = std::hypot (re, im) / std::hypot (rin, iin);
+        double ph = std::atan2 (im, re) - std::atan2 (iin, rin);   // y lags x by w * delay
+        while (ph < 0) ph += kTau;
+        double d = ph / (kTau * hz / kSr);
+        const double period = kSr / hz;
+        while (d < 0) d += period;
+        return d;
+    };
+    const int factors[4] = { 2, 4, 8, 16 };
+    for (int k = 0; k < 4; ++k)
+    {
+        double g1, g2;
+        // Use frequencies whose period exceeds the delay, so the phase is unambiguous.
+        const double d1 = delayAt (factors[k], true, 125.0, g1), d2 = delayAt (factors[k], true, 4000.0, g2);
+        const double period2 = kSr / 4000.0;
+        const double d2u = d2 + period2 * std::round ((d1 - d2) / period2);   // unwrap against the low tone
+        std::printf ("    %2dx: delay %.3f samples at 125 Hz, %.3f at 4 kHz (table %.1f); gain %.4f / %.4f\n",
+                     factors[k], d1, d2u, kLinearDelay[k + 1], g1, g2);
+        CHECK (std::fabs (d1 - kLinearDelay[k + 1]) < 0.02);
+        CHECK (std::fabs (d2u - kLinearDelay[k + 1]) < 0.02);
+        CHECK (std::fabs (g1 - 1.0) < 0.002 && std::fabs (g2 - 1.0) < 0.002);
+    }
+    double gi1, gi2;
+    const double i1 = delayAt (2, false, 125.0, gi1), i2 = delayAt (2, false, 12000.0, gi2);
+    std::printf ("    IIR 2x for comparison: %.3f samples at 125 Hz, %.3f at 12 kHz (not linear phase)\n", i1, i2);
+    CHECK (std::fabs (i1 - i2) > 0.1);
+}
+
 static void testLatency()
 {
     std::printf ("latency modes report and match the real delay\n");
-    for (int mode = 0; mode < 2; ++mode)
+    for (int mode = 0; mode < 3; ++mode)
+    for (int osi = 1; osi < (mode == 2 ? 5 : 2); ++osi)
     {
         ApepEngine e;
         const auto& ids = e.paramIds();
+        setAll (e, ids.oversample, float (osi));
         setAll (e, ids.mix, 0.0f); setAll (e, ids.truePeak, 1.0f); setAll (e, ids.ceiling, 0.0f);
         setAll (e, ids.latencyMode, float (mode));
         e.prepare (kSr, 512);
@@ -176,7 +227,8 @@ static void testLatency()
         size_t at = 0; float best = 0;
         for (size_t i = 0; i < out.size(); ++i) if (std::fabs (out[i]) > best) { best = std::fabs (out[i]); at = i; }
         const int reported = e.latencySamples();
-        std::printf ("    %s: reported %d samples, measured %d\n", mode ? "lookahead" : "zero", reported, int (at) - 1000);
+        const char* names[3] = { "zero", "lookahead", "linear phase" };
+        std::printf ("    %s, %dx: reported %d samples, measured %d\n", names[mode], 1 << osi, reported, int (at) - 1000);
         CHECK (std::abs ((int (at) - 1000) - reported) <= 1);
         CHECK (mode == 0 ? reported <= 6 : reported >= 96 + 48);
     }
@@ -277,6 +329,7 @@ int main()
     testAntiderivatives();
     testAliasing();
     testClipperAndTruePeak();
+    testLinearPhase();
     testLatency();
     testFeedbackGuardAndGrid();
     testDemo();

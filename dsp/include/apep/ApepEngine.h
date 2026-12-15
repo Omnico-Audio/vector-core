@@ -82,11 +82,12 @@ namespace apep
             levelDb = v (cLevel); width = v (cWidth);
             crossSrc = int (std::lround (v (cCrossSrc))) - 1;   // -1 = none
             crossAmt = v (cCrossAmt); crossMode = c.index (p.id[size_t (cCrossMode)]);
-            for (auto& o : os) o.setup (osFactor, sr);
+            for (auto& o : os) o.setup (osFactor, sr, linearPhase);
             (void) lengthSamples;
         }
 
         bool active() const noexcept { return levelDb > -47.9f; }
+        bool linearPhase = false;   // set by the engine from the latency mode
         void setFullBand (bool on) noexcept { fullBand = on; }   // Single-band grid: ignore the band edges
 
         // in: this cell's path signal. srcEnv / srcAudio: the cross source's last output.
@@ -266,8 +267,9 @@ namespace apep
             ids.outGain = add (global (ParamSpec::make ("outgain", "Output gain", -24.0f, 24.0f, 0.0f)), "Level after the clipper, before the safety limiter.");
             ids.oversample = add (global (ParamSpec::make ("os", "Oversampling", 0, 4, 1, 1, 5)),
                                   "1x, 2x, 4x, 8x or 16x. ADAA already removes most aliasing, so 2x suits most work; raise it for extreme settings or final renders.");
-            ids.latencyMode = add (global (ParamSpec::make ("latency", "Latency mode", 0, 1, 0, 1, 2)),
-                                   "Zero: no added latency, for tracking. Lookahead: 2 ms more so transients are caught early and true peaks are held exactly.");
+            ids.latencyMode = add (global (ParamSpec::make ("latency", "Latency mode", 0, 2, 0, 1, 3)),
+                                   "Zero: no added latency, for tracking. Lookahead: 2 ms more so transients are caught early and true peaks are held exactly. "
+                                   "Linear phase: lookahead plus linear-phase oversampling filters, so the distortion adds no phase shift (about 6 ms at 48 kHz).");
             ids.clipDrive = add (ParamSpec::make ("clip.drive", "Clipper drive", 0.0f, 18.0f, 0.0f), "Gain into the mastering clipper, in dB.");
             ids.clipKnee = add (ParamSpec::make ("clip.knee", "Clipper knee", 0, 1, 0.5f), "0: hard clip at the ceiling. 1: smooth, tape-like knee.");
             ids.ceiling = add (global (ParamSpec::make ("ceiling", "Ceiling", -12.0f, 0.0f, -0.3f)), "Highest level the clipper lets through, in dBFS.");
@@ -294,11 +296,12 @@ namespace apep
             for (auto& c : dsp) c.prepare (sampleRate);
             clipper.prepare (sampleRate);
             lookSamples = int (sampleRate * 0.002);
-            const bool look = core->index (ids.latencyMode) == 1;
+            const int mode = core->index (ids.latencyMode);
             currentOs = std::clamp (core->index (ids.oversample), 0, 4);
-            clipper.setFactor (kOversampleFactors[currentOs]);
-            applyLatencyMode (look);
-            for (auto& d : dryDelay) d.prepare (lookSamples * 3 + 64);
+            linear = mode == 2;
+            clipper.setFactor (kOversampleFactors[currentOs], linear);
+            applyLatencyMode (mode >= 1);
+            for (auto& d : dryDelay) d.prepare (lookSamples * 3 + 256);   // lookahead + linear-phase filters
             for (auto& d : splitDelay) d.prepare (lookSamples + 8);
             fast = slow = tEnv = 0.0f;
             safety.prepare (sampleRate);
@@ -335,12 +338,14 @@ namespace apep
 
                 const int osIndex = std::clamp (c.index (ids.oversample), 0, 4);
                 const int osFactor = kOversampleFactors[osIndex];
-                const bool look = c.index (ids.latencyMode) == 1;
-                if (look != lookahead || osIndex != currentOs) { currentOs = osIndex; applyLatencyMode (look); }
+                const int mode = c.index (ids.latencyMode);
+                const bool look = mode >= 1, lin = mode == 2;
+                if (look != lookahead || osIndex != currentOs || lin != linear) { currentOs = osIndex; linear = lin; applyLatencyMode (look); }
+                for (auto& cl : dsp) cl.linearPhase = linear;
                 // The dry path is delayed to line up with the oversampled cells, so
                 // partial dry/wet settings never comb-filter.
-                const float dryDelaySamples = float (lookahead ? lookSamples : 0) + float (shaperDelay (osIndex, osFactor));
-                clipper.setFactor (osFactor);
+                const float dryDelaySamples = float (lookahead ? lookSamples : 0) + float (shaperDelay (osIndex, osFactor, linear));
+                clipper.setFactor (osFactor, linear);
                 const int grid = c.index (ids.gridMode);
                 bool on[kCells];
                 for (int k = 0; k < kCells; ++k)
@@ -482,7 +487,7 @@ namespace apep
             tp.prepare (sr, tpLook);
             // Lookahead + true-peak window + the oversampled shaper and clipper.
             const int f = kOversampleFactors[currentOs];
-            const double shaper = shaperDelay (currentOs, f);
+            const double shaper = shaperDelay (currentOs, f, linear);
             latency.store ((look ? lookSamples + tpLook : 0) + int (std::lround (2.0 * shaper)));
         }
 
@@ -499,7 +504,7 @@ namespace apep
         std::atomic<int> latency { 0 };
         double sr = 48000.0;
         int lookSamples = 96, currentOs = 1;
-        bool lookahead = false;
+        bool lookahead = false, linear = false;
         float fast = 0, slow = 0, tEnv = 0, monoState = 0, tiltLo[2] {};
     };
 }

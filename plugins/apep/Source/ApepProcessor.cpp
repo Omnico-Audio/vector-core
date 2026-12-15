@@ -168,7 +168,7 @@ ui::ParamText ApepProcessor::describe (int param, float norm)
     juce::String value;
     if (param == ids.gridMode) value = kGridModeNames[juce::jlimit (0, 2, spec.toIndex (norm))];
     else if (param == ids.oversample) value = juce::String (kOversampleFactors[juce::jlimit (0, 4, spec.toIndex (norm))]) + "x";
-    else if (param == ids.latencyMode) value = spec.toIndex (norm) == 1 ? "Lookahead" : "Zero";
+    else if (param == ids.latencyMode) { const char* m[3] = { "Zero", "Lookahead", "Linear phase" }; value = m[juce::jlimit (0, 2, spec.toIndex (norm))]; }
     else if (param == ids.truePeak || param == ids.delta || param == ids.matchLoudness) value = onOff (v);
     else if (param == ids.clipDrive || param == ids.tilt) value = db (v);
     else if (param == ids.ceiling) value = juce::String (v, 1) + " dBFS";

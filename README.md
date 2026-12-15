@@ -5,7 +5,7 @@ Omnico Audio's XY-driven effects, all built on one shared engine (Vector Core).
 | Folder | What it is | Status |
 |---|---|---|
 | `core/` | Vector Core: morph field, modulation matrix, sources, puck motion, gears, scales. Framework-free C++17 | Tested: 104 checks |
-| `dsp/` | Sound engines without JUCE: `apep/`, `orrery/`, `pleiadic/`, `vcdsp/` (test plugin) | Tested: 30 APEP, 17 ORRERY and 42 PLEIADIC checks, sanitizer-clean |
+| `dsp/` | Sound engines without JUCE: `apep/`, `orrery/`, `pleiadic/`, `vcdsp/` (test plugin) | Tested: 53 APEP, 17 ORRERY and 42 PLEIADIC checks, sanitizer-clean |
 | `ui/` | Interface parts shared by every plugin: XY pad, mod knobs, MSEG editor, readout, knob pages, path recorder | Builds on macOS, Windows, Linux |
 | `plugins/apep/` | **APEP**, layered distortion with a mastering clipper | VST3, CLAP, Standalone |
 | `plugins/orrery/` | **ORRERY**, the rhythmic modulation processor | VST3, CLAP, Standalone |
@@ -33,7 +33,8 @@ Distortion split two ways: into 3 bands, and each band into **transient** and **
 
 **Latency modes.**
 - *Zero:* about 6 samples, from the oversampling filters.
-- *Lookahead:* 2 ms more, so transients are caught early and true peaks are held exactly.
+- *Lookahead:* 2 ms more, so transients are caught early. An 8x band-limited true-peak detector holds the ceiling: within 0.01 dB in the tests.
+- *Linear phase:* lookahead, plus halfband FIR oversampling filters, so the distortion adds no phase shift. The tests measure the filters as a pure delay at every frequency. Total latency is about 6 ms at 48 kHz (275 samples at 2x).
 
 The plugin reports its latency to the host whenever the mode or the oversampling changes.
 

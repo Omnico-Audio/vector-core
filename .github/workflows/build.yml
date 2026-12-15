@@ -13,6 +13,11 @@ on:
 permissions:
   contents: write
 
+# A newer push to the same branch cancels the older run (tags never cancel).
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/') }}
+
 jobs:
   build:
     name: ${{ matrix.name }}
