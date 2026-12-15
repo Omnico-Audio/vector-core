@@ -1,4 +1,4 @@
-# Builds every plugin (APEP, ORRERY, VectorCoreTest) for macOS (Apple Silicon + Intel), Windows and Linux on
+# Builds every plugin (APEP, ORRERY, PLEIADIC, VectorCoreTest) for macOS (Apple Silicon + Intel), Windows and Linux on
 # every push. Pushing a tag such as v0.1.0 also publishes a GitHub Release with
 # one zip per platform.
 name: Build
@@ -57,7 +57,7 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Apep_VST3 Apep_CLAP Apep_Standalone Orrery_VST3 Orrery_CLAP Orrery_Standalone VectorCoreTest_VST3 VectorCoreTest_CLAP VectorCoreTest_Standalone vector_core_tests orrery_tests apep_tests vector_render orrery_render apep_render
+        run: cmake --build build --config Release --parallel --target Apep_VST3 Apep_CLAP Apep_Standalone Pleiadic_VST3 Pleiadic_CLAP Pleiadic_Standalone Orrery_VST3 Orrery_CLAP Orrery_Standalone VectorCoreTest_VST3 VectorCoreTest_CLAP VectorCoreTest_Standalone vector_core_tests orrery_tests apep_tests pleiadic_tests vector_render orrery_render apep_render pleiadic_render
 
       - name: Unit tests
         run: ctest --test-dir build -C Release --output-on-failure
@@ -65,7 +65,7 @@ jobs:
       - name: Ad-hoc sign (macOS)
         if: runner.os == 'macOS'
         run: |
-          for p in apep/Apep/APEP orrery/Orrery/ORRERY vectortest/VectorCoreTest/VectorCoreTest; do
+          for p in apep/Apep/APEP pleiadic/Pleiadic/PLEIADIC orrery/Orrery/ORRERY vectortest/VectorCoreTest/VectorCoreTest; do
             IFS=/ read dir target product <<< "$p"
             A="build/plugins/$dir/${target}_artefacts/Release"
             for b in "$A/VST3/$product.vst3" "$A/CLAP/$product.clap" "$A/Standalone/$product.app"; do
@@ -88,6 +88,7 @@ jobs:
                      unzip -q pv.zip; PV="xvfb-run -a ./pluginval" ;;
           esac
           $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/apep/Apep_artefacts/Release/VST3/APEP.vst3
+          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/pleiadic/Pleiadic_artefacts/Release/VST3/PLEIADIC.vst3
           $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/orrery/Orrery_artefacts/Release/VST3/ORRERY.vst3
           $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/vectortest/VectorCoreTest_artefacts/Release/VST3/VectorCoreTest.vst3
 
@@ -97,7 +98,7 @@ jobs:
           render () {   # render <tool> <out.wav> <seconds>
             if [ -x "./build/$1" ]; then "./build/$1" "$2" "$3"; else "./build/Release/$1.exe" "$2" "$3"; fi
           }
-          for p in apep/Apep/APEP/apep_render/20 orrery/Orrery/ORRERY/orrery_render/20 vectortest/VectorCoreTest/VectorCoreTest/vector_render/16; do
+          for p in apep/Apep/APEP/apep_render/20 pleiadic/Pleiadic/PLEIADIC/pleiadic_render/24 orrery/Orrery/ORRERY/orrery_render/20 vectortest/VectorCoreTest/VectorCoreTest/vector_render/16; do
             IFS=/ read dir target product tool secs <<< "$p"
             A="build/plugins/$dir/${target}_artefacts/Release"
             OUT="$product-${{ matrix.name }}"

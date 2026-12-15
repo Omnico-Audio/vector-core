@@ -134,15 +134,15 @@ ui::ParamText OrreryProcessor::describe (int param, float norm)
     auto pct = [] (float v) { return juce::String (int (std::lround (v * 100.0f))) + "%"; };
     auto hz = [] (float f) { return f >= 1000.0f ? juce::String (f / 1000.0f, 2) + " kHz" : juce::String (f, f < 10.0f ? 2 : 1) + " Hz"; };
     juce::String value = pct (norm);
-    switch ((ModuleType) type)
+    switch (type)
     {
-        case ModuleType::Chorus:
+        case int (ModuleType::Chorus):
             if (setting == 0) value = hz (expMap (norm, 0.02f, 1000.0f));
             else if (setting == 2) value = juce::String (expMap (norm, 0.3f, 30.0f), 1) + " ms";
             else if (setting == 3) value = juce::String (int (std::lround (bipolar (norm) * 95.0f))) + "%";
             else if (setting == 4) value = juce::String (1 + stepMap (norm, 4));
             break;
-        case ModuleType::Phaser:
+        case int (ModuleType::Phaser):
         {
             static constexpr int stages[7] = { 2, 4, 8, 12, 16, 24, 32 };
             if (setting == 0) value = hz (expMap (norm, 0.02f, 1000.0f));
@@ -151,31 +151,31 @@ ui::ParamText OrreryProcessor::describe (int param, float norm)
             else if (setting == 4) value = juce::String (stages[stepMap (norm, 7)]);
             break;
         }
-        case ModuleType::Shifter:
+        case int (ModuleType::Shifter):
             if (setting == 0) { const float b = bipolar (norm); value = (b >= 0 ? "+" : "-") + hz (2000.0f * std::fabs (b * b * b)); }
             else if (setting == 2) value = juce::String (expMap (norm, 1.0f, 500.0f), 0) + " ms";
             else if (setting == 4) value = hz (expMap (norm, 500.0f, 18000.0f));
             break;
-        case ModuleType::Filter:
+        case int (ModuleType::Filter):
         {
             static const char* types[5] = { "Low-pass", "Band-pass", "High-pass", "Comb", "Vowel" };
             if (setting == 0) value = types[stepMap (norm, 5)];
             else if (setting == 1) value = hz (expMap (norm, 20.0f, 20000.0f));
             break;
         }
-        case ModuleType::Tremolo:
+        case int (ModuleType::Tremolo):
             if (setting == 0) value = hz (expMap (norm, 0.05f, 1000.0f));
             else if (setting == 3) value = norm < 0.02f ? juce::String ("Tremolo") : (norm > 0.98f ? juce::String ("Auto-pan") : pct (norm));
             break;
-        case ModuleType::Width:
+        case int (ModuleType::Width):
             if (setting == 0) value = juce::String (norm * 30.0f, 1) + " ms";
             else if (setting == 1) value = pct (norm * 2.0f);
             else if (setting == 2) value = hz (expMap (norm, 20.0f, 500.0f));
             break;
-        case ModuleType::Ensemble:
+        case int (ModuleType::Ensemble):
             if (setting == 0) value = hz (expMap (norm, 0.1f, 10.0f));
             break;
-        case ModuleType::BbdDelay:
+        case int (ModuleType::BbdDelay):
             if (setting == 0) value = vc::kDivisionNames[stepMap (norm, vc::kNumDivisions)];
             else if (setting == 1) value = (bipolar (norm) >= 0 ? "+" : "") + juce::String (int (std::lround (bipolar (norm) * 50.0f))) + "%";
             else if (setting == 2) value = juce::String (int (std::lround (norm * 110.0f))) + "%";

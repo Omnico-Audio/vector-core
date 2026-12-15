@@ -5,12 +5,13 @@ Omnico Audio's XY-driven effects, all built on one shared engine (Vector Core).
 | Folder | What it is | Status |
 |---|---|---|
 | `core/` | Vector Core: morph field, modulation matrix, sources, puck motion, gears, scales. Framework-free C++17 | Tested: 104 checks |
-| `dsp/` | Sound engines without JUCE: `apep/`, `orrery/`, `vcdsp/` (test plugin) | Tested: 30 APEP and 17 ORRERY checks, sanitizer-clean |
+| `dsp/` | Sound engines without JUCE: `apep/`, `orrery/`, `pleiadic/`, `vcdsp/` (test plugin) | Tested: 30 APEP, 17 ORRERY and 42 PLEIADIC checks, sanitizer-clean |
 | `ui/` | Interface parts shared by every plugin: XY pad, mod knobs, MSEG editor, readout, knob pages, path recorder | Builds on macOS, Windows, Linux |
 | `plugins/apep/` | **APEP**, layered distortion with a mastering clipper | VST3, CLAP, Standalone |
 | `plugins/orrery/` | **ORRERY**, the rhythmic modulation processor | VST3, CLAP, Standalone |
+| `plugins/pleiadic/` | **PLEIADIC**, the XY glitch processor | VST3, CLAP, Standalone |
 | `plugins/vectortest/` | VectorCoreTest, the engine's test bench (gain, filter, delay) | VST3, CLAP, Standalone |
-| `tests/`, `tools/` | Unit tests and offline renderers (`apep_render`, `orrery_render`, `vector_render`) | Run by every GitHub build |
+| `tests/`, `tools/` | Unit tests and offline renderers (`apep_render`, `orrery_render`, `pleiadic_render`, `vector_render`) | Run by every GitHub build |
 
 ## APEP
 
@@ -39,6 +40,52 @@ The plugin reports its latency to the host whenever the mode or the oversampling
 **Coils demo.** The four corners are Warm (tube), Fold (sine fold with pitch-tracked bias modulation), Crush (bitcrush) and Melt (tape with tuned feedback). The puck's speed drives the low band's push on the high band.
 
 **Interface.** The cell grid shows each cell's blended curve and its heat. The curve view draws the selected cell's live transfer curve as the morph and modulation move it.
+
+## PLEIADIC
+
+A glitch processor with no timelines. The XY pad is the control.
+
+**Decisions on a grid.** On each step, PLEIADIC decides whether to glitch, and how:
+- Repeat the latest slice (1/4 down to 1/128, snapped to the tempo).
+- Scramble: reach back up to 16 beats for an older slice.
+- Reverse it, or pitch it along a scale.
+- Ramp it towards a tape stop or double speed.
+- Gate it, roll it shorter with each repeat, or fade it.
+- Turn it into a grain cloud.
+
+**Blendable.** Every decision is a chance or an amount, so moving the puck between corners blends how likely each kind of glitch is. Halfway between "never" and "always" gives about half the steps (tested).
+
+**Entropy.** One macro scales every chance (0 never glitches, 1 always does) and widens every range. In the demo it is on macro 1.
+
+**Moving the puck fires events.** With *Motion trigger* up, the distance the puck travels fires glitches off the grid.
+
+**Ghost pucks.** Up to 4 ghosts replay your puck's path 1/16 to 2 bars later. Each ghost makes its own decisions from where your puck was. A gesture echoes as a different glitch, not as a copy.
+
+**Buffer map.** The pad becomes a map of the recent past: X reaches back up to 16 beats and Y sets the slice length.
+
+**Patterns.** Free, or decisions that repeat every 1 to 8 bars while the host plays. A *Seed* chooses another set.
+
+**FX chain.** Filter, crush, ping-pong echo and diffuser. Each has a blend and a tail mode:
+- *always*
+- *events only*
+- *tails*: only events go in, but they ring on.
+
+**Recursion.** Feeds the output back into the recording, so glitches are made of glitches. A guard stops the loop sustaining itself once the input stops.
+
+**Corners demo.**
+- Clean (bottom left): nothing happens.
+- Stutter (bottom right): rolling 1/32 repeats.
+- Scatter (top left): older slices, reversed and pitched along the scale.
+- Dust (top right): grains, crushed and diffused.
+
+One ghost follows half a bar behind.
+
+**Interface.**
+- The pad shows the ghost pucks and flashes the puck during events.
+- A strip shows the last 32 decisions.
+- A timeline of the recent past shows which slice is playing and how far back scramble can reach.
+
+Latency is zero.
 
 ## ORRERY
 
@@ -87,7 +134,7 @@ You don't need to run CMake on your own machine. Every push to GitHub builds the
 
 3. Open the repository's **Actions** tab. The **Build** run takes about 10 to 20 minutes, most of it compiling JUCE. When it's green, each platform's zip is under **Artifacts** at the bottom of the run.
 
-Each run produces `APEP-<platform>.zip`, `ORRERY-<platform>.zip` and `VectorCoreTest-<platform>.zip`.
+Each run produces `APEP-<platform>.zip`, `ORRERY-<platform>.zip`, `PLEIADIC-<platform>.zip` and `VectorCoreTest-<platform>.zip`.
 
 **Publishing a release:**
 

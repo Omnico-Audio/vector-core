@@ -253,7 +253,7 @@ namespace ui
         if (id == "cutoff" || id.endsWith (".rate") || id.endsWith (".hp") || id.endsWith (".lp")) return hz (v);
         if (id == "dtime" || id.endsWith (".attack") || id.endsWith (".release")) return juce::String (v, v < 10.0f ? 1 : 0) + " ms";
         if (spec.isDiscrete()) return juce::String (int (std::lround (v)));
-        if (spec.minValue == 0.0f && spec.maxValue <= 1.0f) return juce::String (int (std::lround (v * 100.0f))) + "%";
+        if (std::fabs (spec.minValue) < 1e-9f && spec.maxValue <= 1.0f) return juce::String (int (std::lround (v * 100.0f))) + "%";
         return juce::String (v, 2);
     }
 

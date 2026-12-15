@@ -28,25 +28,25 @@ namespace apep
     inline double curveF (int c, double x) noexcept
     {
         constexpr double tubeBias = 0.3;
-        switch ((Curve) c)
+        switch (c)
         {
-            case Curve::Tube:      return (std::tanh (x + tubeBias) - std::tanh (tubeBias)) / (1.0 + std::tanh (tubeBias));
-            case Curve::Tape:      return x / (1.0 + std::fabs (x));
-            case Curve::Diode:     return x >= 0.0 ? 1.0 - std::exp (-x) : 0.5 * (std::exp (2.0 * x) - 1.0);
-            case Curve::HardClip:  return std::clamp (x, -1.0, 1.0);
-            case Curve::SineFold:  return std::sin (x);
-            case Curve::TriangleFold:
+            case int (Curve::Tube):      return (std::tanh (x + tubeBias) - std::tanh (tubeBias)) / (1.0 + std::tanh (tubeBias));
+            case int (Curve::Tape):      return x / (1.0 + std::fabs (x));
+            case int (Curve::Diode):     return x >= 0.0 ? 1.0 - std::exp (-x) : 0.5 * (std::exp (2.0 * x) - 1.0);
+            case int (Curve::HardClip):  return std::clamp (x, -1.0, 1.0);
+            case int (Curve::SineFold):  return std::sin (x);
+            case int (Curve::TriangleFold):
             {
                 const double t = x + 1.0, m = t - 4.0 * std::floor (t / 4.0);
                 return m < 2.0 ? m - 1.0 : 3.0 - m;
             }
-            case Curve::Chebyshev:
+            case int (Curve::Chebyshev):
             {
                 const double u = std::clamp (x, -1.0, 1.0);
                 return (0.25 * u + 0.6 * u * u + u * u * u) / 1.85;   // odd + even harmonics
             }
-            case Curve::Rectifier: return x > 0.0 ? std::tanh (x) : 0.2 * std::tanh (x);
-            case Curve::Bitcrush:
+            case int (Curve::Rectifier): return x > 0.0 ? std::tanh (x) : 0.2 * std::tanh (x);
+            case int (Curve::Bitcrush):
             {
                 const double y = std::tanh (x);
                 return std::round (y * 6.0) / 6.0;   // 13 levels
@@ -60,27 +60,27 @@ namespace apep
     inline bool curveAD (int c, double x, double& out) noexcept
     {
         constexpr double tubeBias = 0.3;
-        switch ((Curve) c)
+        switch (c)
         {
-            case Curve::Tube:      out = (logCosh (x + tubeBias) - x * std::tanh (tubeBias)) / (1.0 + std::tanh (tubeBias)); return true;
-            case Curve::Tape:      { const double a = std::fabs (x); out = a - std::log1p (a); return true; }
-            case Curve::Diode:     out = x >= 0.0 ? x + std::exp (-x) - 1.0 : 0.5 * (0.5 * std::exp (2.0 * x) - x) - 0.25; return true;
-            case Curve::HardClip:  { const double a = std::fabs (x); out = a <= 1.0 ? 0.5 * x * x : a - 0.5; return true; }
-            case Curve::SineFold:  out = 1.0 - std::cos (x); return true;
-            case Curve::TriangleFold:
+            case int (Curve::Tube):      out = (logCosh (x + tubeBias) - x * std::tanh (tubeBias)) / (1.0 + std::tanh (tubeBias)); return true;
+            case int (Curve::Tape):      { const double a = std::fabs (x); out = a - std::log1p (a); return true; }
+            case int (Curve::Diode):     out = x >= 0.0 ? x + std::exp (-x) - 1.0 : 0.5 * (0.5 * std::exp (2.0 * x) - x) - 0.25; return true;
+            case int (Curve::HardClip):  { const double a = std::fabs (x); out = a <= 1.0 ? 0.5 * x * x : a - 0.5; return true; }
+            case int (Curve::SineFold):  out = 1.0 - std::cos (x); return true;
+            case int (Curve::TriangleFold):
             {
                 const double t = x + 1.0, m = t - 4.0 * std::floor (t / 4.0);
                 out = m < 2.0 ? 0.5 * m * m - m : 3.0 * (m - 2.0) - 0.5 * (m * m - 4.0);
                 return true;
             }
-            case Curve::Chebyshev:
+            case int (Curve::Chebyshev):
             {
                 auto inside = [] (double u) { return (0.125 * u * u + 0.2 * u * u * u + 0.25 * u * u * u * u) / 1.85; };
                 if (x > 1.0)  { out = inside (1.0)  + curveF (int (Curve::Chebyshev), 1.0)  * (x - 1.0); return true; }
                 if (x < -1.0) { out = inside (-1.0) + curveF (int (Curve::Chebyshev), -1.0) * (x + 1.0); return true; }
                 out = inside (x); return true;
             }
-            case Curve::Rectifier: out = x > 0.0 ? logCosh (x) : 0.2 * logCosh (x); return true;
+            case int (Curve::Rectifier): out = x > 0.0 ? logCosh (x) : 0.2 * logCosh (x); return true;
             default: return false;
         }
     }
@@ -153,7 +153,7 @@ namespace apep
         void setup (int factor, double baseRate) noexcept
         {
             factor = factor < 1 ? 1 : (factor > kMaxFactor ? kMaxFactor : factor);
-            if (factor == n && baseRate == fs) return;
+            if (factor == n && std::fabs (baseRate - fs) < 1e-6) return;
             n = factor; fs = baseRate;
             static constexpr double q[4] = { 0.50979558, 0.60134489, 0.89997622, 2.56291545 };
             for (int i = 0; i < 4; ++i)

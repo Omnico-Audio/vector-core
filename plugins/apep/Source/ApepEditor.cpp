@@ -52,8 +52,8 @@ void CellGrid::paint (juce::Graphics& g)
         {
             const float morph = last.finalNorm[size_t (p.id[cMorph])] * 3.0f;
             const int i = juce::jmin (2, int (morph));
-            const int ca = c.spec (p.id[cCurveA + i]).toIndex (last.finalNorm[size_t (p.id[cCurveA + i])]);
-            const int cb = c.spec (p.id[cCurveA + i + 1]).toIndex (last.finalNorm[size_t (p.id[cCurveA + i + 1])]);
+            const int ca = c.spec (p.id[size_t (cCurveA + i)]).toIndex (last.finalNorm[size_t (p.id[size_t (cCurveA + i)])]);
+            const int cb = c.spec (p.id[size_t (cCurveA + i + 1)]).toIndex (last.finalNorm[size_t (p.id[size_t (cCurveA + i + 1)])]);
             const float f = morph - float (i);
             label = f < 0.05f ? juce::String (kCurveNames[ca]) : (f > 0.95f ? juce::String (kCurveNames[cb])
                                                                                 : juce::String (kCurveNames[ca]) + " > " + kCurveNames[cb]);
@@ -249,12 +249,12 @@ juce::String ApepEditor::silentReasonFor (int param)
     const auto& ids = e.paramIds();
     const auto* t = c.readTelemetry();
     auto plain = [&] (int p) { return c.spec (p).toPlain (t->finalNorm[size_t (p)]); };
-    const int grid = c.spec (ids.gridMode).toIndex (t->finalNorm[size_t (ids.gridMode)]);
+    const int gridMode = c.spec (ids.gridMode).toIndex (t->finalNorm[size_t (ids.gridMode)]);
 
     for (int i = 0; i < vc::kNumLfos; ++i)
         if (param == c.lfoIdx[size_t (i)].ratio && t->finalNorm[size_t (c.lfoIdx[size_t (i)].gear)] < 0.5f)
             return "Gear link is off for this LFO";
-    if ((param == ids.splitSens || param == ids.splitLength) && grid != int (GridMode::Full))
+    if ((param == ids.splitSens || param == ids.splitLength) && gridMode != int (GridMode::Full))
         return "The transient/body split is used only in the full grid";
     if (param == ids.clipKnee && plain (ids.clipDrive) < 0.05f && t->finalNorm[size_t (ids.mix)] < 0.001f)
         return "Nothing reaches the clipper hard enough to shape";
@@ -264,10 +264,10 @@ juce::String ApepEditor::silentReasonFor (int param)
     {
         const auto& p = e.cellParams (cell);
         const int vein = cell / kPaths, path = cell % kPaths;
-        if (! ((grid == int (GridMode::Full) || path == 1) && (grid != int (GridMode::Single) || vein == 0)))
+        if (! ((gridMode == int (GridMode::Full) || path == 1) && (gridMode != int (GridMode::Single) || vein == 0)))
             return "This cell is not used in the current grid mode";
         if (setting != cLevel && plain (p.id[cLevel]) <= -47.9f) return "This cell is off (level at -48 dB)";
-        if ((setting == cHp || setting == cLp || setting == cRefilter) && grid == int (GridMode::Single))
+        if ((setting == cHp || setting == cLp || setting == cRefilter) && gridMode == int (GridMode::Single))
             return "Single-band mode ignores band edges";
         if ((setting == cTune || setting == cTone) && plain (p.id[cFeedback]) < 0.001f) return "Feedback is at 0";
         if ((setting == cModRate || setting == cTrack) && plain (p.id[cAm]) < 0.001f && plain (p.id[cBiasMod]) < 0.001f)
