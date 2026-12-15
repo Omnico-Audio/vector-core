@@ -40,6 +40,13 @@ if(VC_BUILD_TESTS)
 
     add_executable(apep_render tools/apep_render.cpp)
     target_link_libraries(apep_render PRIVATE vector_core)
+
+    add_executable(pleiadic_tests tests/test_pleiadic.cpp)
+    target_link_libraries(pleiadic_tests PRIVATE vector_core)
+    add_test(NAME pleiadic_tests COMMAND pleiadic_tests)
+
+    add_executable(pleiadic_render tools/pleiadic_render.cpp)
+    target_link_libraries(pleiadic_render PRIVATE vector_core)
 endif()
 
 # ---- Plugins (VST3 + CLAP + Standalone each) -------------------------------------

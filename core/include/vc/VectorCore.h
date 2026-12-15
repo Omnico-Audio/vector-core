@@ -98,6 +98,9 @@ namespace vc
         float puckX() const noexcept { return puck.x(); }
         float puckY() const noexcept { return puck.y(); }
         const Puck& puckEngine() const noexcept { return puck; }
+        // Ghost pucks: the values 'count' parameters would have with the puck at
+        // (x, y), including the current modulation. Audio thread, after tick().
+        void valuesAt (float x, float y, const int* params, int count, float* outNorm) noexcept;
         // Increments whenever a discrete parameter changes index, so DSP can crossfade.
         uint32_t discreteChangeCount (int p) const noexcept { return discreteChanges[size_t (p)]; }
 
@@ -149,7 +152,7 @@ namespace vc
         uint32_t transientCount = 0;
         uint64_t telemetrySeq = 0;
 
-        MorphField field;
+        MorphField field, ghostField;
         Puck puck;
         std::array<Lfo, kNumLfos> lfos {};
         std::array<Mseg, kNumMsegs> msegs {};

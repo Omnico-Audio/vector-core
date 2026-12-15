@@ -358,6 +358,25 @@ namespace vc
         for (int i = 0; i < kNumMacros; ++i) sources[size_t (SrcMacro1 + i)] = macros[size_t (i)];
     }
 
+    void VectorCore::valuesAt (float x, float y, const int* params, int count, float* outNorm) noexcept
+    {
+        const CoreState& s = stateBuffer.readSlot();
+        ghostField.compute (s, x, y);
+        const int nodes = ghostField.numActive();
+        for (int k = 0; k < count; ++k)
+        {
+            const int p = params[k];
+            if (p < 0 || p >= paramCount) { outNorm[k] = 0.0f; continue; }
+            if (s.isLocked[size_t (p)]) { outNorm[k] = finalNorm[size_t (p)]; continue; }
+            const auto& w = ghostField.get (s.curve[size_t (p)]);
+            float v = 0.0f;
+            for (int n = 0; n < nodes; ++n) v += w[size_t (n)] * s.values[size_t (n)][size_t (p)];
+            // Same modulation as the main puck (the offset it adds right now).
+            v += finalNorm[size_t (p)] - baseNorm[size_t (p)];
+            outNorm[k] = std::fmax (0.0f, std::fmin (1.0f, v));
+        }
+    }
+
     void VectorCore::morphAndModulate (const CoreState& s)
     {
         field.compute (s, puck.x(), puck.y());
