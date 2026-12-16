@@ -75,7 +75,9 @@ jobs:
             A="build/plugins/$dir/${target}_artefacts/Release"
             for b in "$A/VST3/$product.vst3" "$A/CLAP/$product.clap" "$A/Standalone/$product.app"; do
               codesign --force --deep --sign - "$b"
+              codesign --verify --deep --strict "$b"
             done
+            lipo -archs "$A/VST3/$product.vst3/Contents/MacOS/$product"   # must list x86_64 arm64
           done
 
       # pluginval loads each VST3 and stress-tests it the way a DAW would.
@@ -126,6 +128,61 @@ jobs:
         with:
           name: builds-${{ matrix.name }}
           path: '*-${{ matrix.name }}.zip'
+
+  # The build machine is Intel, so pluginval there only exercises the x86_64
+  # code. This job unpacks the shipped macOS zips on Apple Silicon (as a user
+  # would) and validates the native arm64 code, editors included.
+  apple-silicon:
+    name: macOS Apple Silicon check
+    needs: build
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds-macOS
+          path: dist
+      - name: Unpack like a user would
+        run: |
+          uname -m
+          cd dist
+          for z in *-macOS.zip; do ditto -x -k "$z" .; done
+          ls -R | head -50
+      - name: Architectures and signatures
+        run: |
+          cd dist
+          for p in APEP PLEIADIC ORRERY VectorCoreTest; do
+            for b in "$p-macOS/$p.vst3" "$p-macOS/$p.clap" "$p-macOS/$p.app"; do
+              echo "== $b"
+              bin="$b/Contents/MacOS/$p"
+              lipo -archs "$bin"
+              lipo -archs "$bin" | grep -q arm64
+              codesign --verify --deep --strict --verbose=2 "$b"
+            done
+          done
+      - name: pluginval (native arm64, with editors)
+        run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          PV=pluginval.app/Contents/MacOS/pluginval
+          fail=0
+          for p in APEP PLEIADIC ORRERY VectorCoreTest; do
+            echo "::group::$p"
+            if arch -arm64 $PV --strictness-level 5 --validate-in-process --timeout-ms 300000 --validate "dist/$p-macOS/$p.vst3"; then
+              echo "$p: PASS"
+            else
+              echo "::error::$p failed pluginval on Apple Silicon"; fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $fail
+      - name: Standalone apps launch
+        run: |
+          for p in APEP PLEIADIC ORRERY; do
+            "dist/$p-macOS/$p.app/Contents/MacOS/$p" &
+            pid=$!; sleep 8
+            if kill -0 $pid 2>/dev/null; then echo "$p: running after 8 s"; kill $pid; else wait $pid; echo "::error::$p standalone exited (code $?)"; fi
+          done
 
   release:
     name: Publish release
