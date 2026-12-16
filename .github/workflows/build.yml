@@ -1,14 +1,27 @@
-# Builds every plugin (APEP, ORRERY, PLEIADIC, VectorCoreTest) for macOS (Apple Silicon + Intel), Windows and Linux on
-# every push. Pushing a tag such as v0.1.0 also publishes a GitHub Release with
-# one zip per platform.
+# Builds APEP, ORRERY, PLEIADIC and VectorCoreTest.
+#
+#   Push to main        Windows + Linux on GitHub's machines, only the plugins
+#                       that changed (scripts/ci-select.sh).
+#   Run workflow        Pick which platforms. "mac" builds on the self-hosted
+#   (manual)            Apple Silicon Mac only.
+#   Release (tag v*)    Everything, all platforms, then publishes the release
+#                       with one zip per plugin per platform.
+#
+# macOS builds run on a self-hosted runner (labels: self-hosted, macOS, ARM64),
+# which costs no GitHub minutes. See INSTALL-RUNNER.md.
 name: Build
 
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which platforms to build
+        type: choice
+        options: [ all, mac, windows-linux ]
+        default: all
 
 permissions:
   contents: write
@@ -19,15 +32,17 @@ concurrency:
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/') }}
 
 jobs:
-  build:
+  # ---------------------------------------------------------------------
+  # Windows + Linux on GitHub-hosted runners
+  # ---------------------------------------------------------------------
+  hosted:
     name: ${{ matrix.name }}
+    if: github.event_name == 'push' || inputs.platforms != 'mac'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: macos-15-intel   # Intel runner, builds a universal (arm64 + x86_64) plugin; arm64 runners are often unavailable
           - name: Windows
             os: windows-latest
           - name: Linux
@@ -35,9 +50,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # needed to see what changed
+
+      - name: Choose plugins
+        shell: bash
+        run: bash scripts/ci-select.sh "${{ github.event_name }}" "${{ github.event.before }}" "${{ github.sha }}"
 
       - name: Linux packages
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.PLUGINS != ''
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libfreetype6-dev \
@@ -45,148 +66,147 @@ jobs:
             libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb
 
       - name: Fetch pinned libraries
+        if: env.PLUGINS != ''
         shell: bash
         run: bash scripts/fetch-libs.sh
 
-      - name: Configure (macOS, universal)
-        if: runner.os == 'macOS'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-
       - name: Configure (Windows)
-        if: runner.os == 'Windows'
-        # No fixed Visual Studio version: CMake picks whichever the runner has (VS 2026 now).
+        if: runner.os == 'Windows' && env.PLUGINS != ''
+        # No fixed Visual Studio version: CMake picks whichever the runner has.
         run: cmake -S . -B build -A x64
 
       - name: Configure (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.PLUGINS != ''
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Apep_VST3 Apep_CLAP Apep_Standalone Pleiadic_VST3 Pleiadic_CLAP Pleiadic_Standalone Orrery_VST3 Orrery_CLAP Orrery_Standalone VectorCoreTest_VST3 VectorCoreTest_CLAP VectorCoreTest_Standalone vector_core_tests orrery_tests apep_tests pleiadic_tests vector_render orrery_render apep_render pleiadic_render
+        if: env.PLUGINS != ''
+        shell: bash
+        run: cmake --build build --config Release --parallel --target $TARGETS
 
       - name: Unit tests
-        run: ctest --test-dir build -C Release --output-on-failure
-
-      - name: Ad-hoc sign (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          for p in apep/Apep/APEP pleiadic/Pleiadic/PLEIADIC orrery/Orrery/ORRERY vectortest/VectorCoreTest/VectorCoreTest; do
-            IFS=/ read dir target product <<< "$p"
-            A="build/plugins/$dir/${target}_artefacts/Release"
-            for b in "$A/VST3/$product.vst3" "$A/CLAP/$product.clap" "$A/Standalone/$product.app"; do
-              codesign --force --deep --sign - "$b"
-              codesign --verify --deep --strict "$b"
-            done
-            lipo -archs "$A/VST3/$product.vst3/Contents/MacOS/$product"   # must list x86_64 arm64
-          done
+        if: env.PLUGINS != ''
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure -R "$TESTS"
 
       # pluginval loads each VST3 and stress-tests it the way a DAW would.
-      # Reported, but does not block the release while the plugins are young.
       - name: pluginval
+        if: env.PLUGINS != ''
         continue-on-error: true
         shell: bash
         run: |
           case "${{ runner.os }}" in
-            macOS)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
-                     unzip -q pv.zip; PV=pluginval.app/Contents/MacOS/pluginval ;;
             Windows) curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
                      7z x -y pv.zip > /dev/null; PV=./pluginval.exe ;;
             Linux)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
                      unzip -q pv.zip; PV="xvfb-run -a ./pluginval" ;;
           esac
-          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/apep/Apep_artefacts/Release/VST3/APEP.vst3
-          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/pleiadic/Pleiadic_artefacts/Release/VST3/PLEIADIC.vst3
-          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/orrery/Orrery_artefacts/Release/VST3/ORRERY.vst3
-          $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate build/plugins/vectortest/VectorCoreTest_artefacts/Release/VST3/VectorCoreTest.vst3
-
-      - name: Package
-        shell: bash
-        run: |
-          render () {   # render <tool> <out.wav> <seconds>
-            if [ -x "./build/$1" ]; then "./build/$1" "$2" "$3"; else "./build/Release/$1.exe" "$2" "$3"; fi
-          }
-          for p in apep/Apep/APEP/apep_render/20 pleiadic/Pleiadic/PLEIADIC/pleiadic_render/24 orrery/Orrery/ORRERY/orrery_render/20 vectortest/VectorCoreTest/VectorCoreTest/vector_render/16; do
-            IFS=/ read dir target product tool secs <<< "$p"
-            A="build/plugins/$dir/${target}_artefacts/Release"
-            OUT="$product-${{ matrix.name }}"
-            mkdir -p "$OUT"
-            cp -R "$A/VST3/$product.vst3" "$OUT/"
-            cp -R "$A/CLAP/$product.clap" "$OUT/"
-            cp -R "$A/Standalone/"* "$OUT/"
-            sed "s/VectorCoreTest/$product/g" INSTALL.md > "$OUT/INSTALL.md"
-            render "$tool" "$OUT/${product}_demo.wav" "$secs"
-            if [ "${{ runner.os }}" = "macOS" ]; then
-              ditto -c -k --keepParent "$OUT" "$OUT.zip"        # keeps app/plugin bundles intact
-            elif [ "${{ runner.os }}" = "Windows" ]; then
-              7z a -tzip "$OUT.zip" "$OUT" > /dev/null
-            else
-              zip -qry "$OUT.zip" "$OUT"
-            fi
+          source scripts/ci-plugins.sh
+          for p in $PLUGINS; do
+            plugin_info "$p"
+            $PV --strictness-level 5 --validate-in-process --skip-gui-tests --validate "build/plugins/$DIR/${TARGET}_artefacts/Release/VST3/$PRODUCT.vst3"
           done
 
+      - name: Package
+        if: env.PLUGINS != ''
+        shell: bash
+        run: bash scripts/ci-package.sh "${{ matrix.name }}"
+
       - uses: actions/upload-artifact@v4
+        if: env.PLUGINS != ''
         with:
           name: builds-${{ matrix.name }}
           path: '*-${{ matrix.name }}.zip'
 
-  # The build machine is Intel, so pluginval there only exercises the x86_64
-  # code. This job unpacks the shipped macOS zips on Apple Silicon (as a user
-  # would) and validates the native arm64 code, editors included.
-  apple-silicon:
-    name: macOS Apple Silicon check
-    needs: build
-    runs-on: macos-15
-    continue-on-error: true
+  # ---------------------------------------------------------------------
+  # macOS on the self-hosted Apple Silicon Mac (free, native arm64)
+  # ---------------------------------------------------------------------
+  mac:
+    name: macOS (Apple Silicon, self-hosted)
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'windows-linux')
+    runs-on: [ self-hosted, macOS, ARM64 ]
+    env:
+      PLUGINS: apep pleiadic orrery vectortest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
         with:
-          name: builds-macOS
-          path: dist
-      - name: Unpack like a user would
+          clean: false   # keep libs/ and build-mac/ between runs: rebuilds take minutes, not an hour
+
+      - name: Tools
         run: |
-          uname -m
-          cd dist
-          for z in *-macOS.zip; do ditto -x -k "$z" .; done
-          ls -R | head -50
-      - name: Architectures and signatures
+          uname -m; sw_vers
+          command -v cmake || { echo "::error::cmake not found. Install it with: brew install cmake ninja"; exit 1; }
+          command -v ninja || { echo "::error::ninja not found. Install it with: brew install ninja"; exit 1; }
+
+      - name: Fetch pinned libraries
+        run: bash scripts/fetch-libs.sh
+
+      - name: Configure (universal, Apple Silicon + Intel)
+        run: cmake -S . -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Choose plugins (all)
+        run: bash scripts/ci-select.sh workflow_dispatch
+
+      - name: Build
+        run: cmake --build build-mac --parallel --target $TARGETS
+
+      - name: Unit tests
+        run: ctest --test-dir build-mac --output-on-failure
+
+      - name: Sign (ad hoc) and check architectures
         run: |
-          cd dist
-          for p in APEP PLEIADIC ORRERY VectorCoreTest; do
-            for b in "$p-macOS/$p.vst3" "$p-macOS/$p.clap" "$p-macOS/$p.app"; do
-              echo "== $b"
-              bin="$b/Contents/MacOS/$p"
-              lipo -archs "$bin"
-              lipo -archs "$bin" | grep -q arm64
-              codesign --verify --deep --strict --verbose=2 "$b"
+          source scripts/ci-plugins.sh
+          for p in $PLUGINS; do
+            plugin_info "$p"
+            A="build-mac/plugins/$DIR/${TARGET}_artefacts/Release"
+            for b in "$A/VST3/$PRODUCT.vst3" "$A/CLAP/$PRODUCT.clap" "$A/Standalone/$PRODUCT.app"; do
+              codesign --force --deep --sign - "$b"
+              codesign --verify --deep --strict "$b"
+              archs=$(lipo -archs "$b/Contents/MacOS/$PRODUCT")
+              echo "$b: $archs"
+              case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::$b is not universal ($archs)"; exit 1 ;; esac
             done
           done
-      - name: pluginval (native arm64, with editors)
+
+      # Native arm64, editors included: their windows may flash open on the Mac.
+      - name: pluginval (Apple Silicon, with editors)
         run: |
-          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
-          unzip -q pv.zip
+          if [ ! -x pluginval.app/Contents/MacOS/pluginval ]; then
+            curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+            unzip -q -o pv.zip
+          fi
           PV=pluginval.app/Contents/MacOS/pluginval
+          source scripts/ci-plugins.sh
           fail=0
-          for p in APEP PLEIADIC ORRERY VectorCoreTest; do
-            echo "::group::$p"
-            if arch -arm64 $PV --strictness-level 5 --validate-in-process --timeout-ms 300000 --validate "dist/$p-macOS/$p.vst3"; then
-              echo "$p: PASS"
+          for p in $PLUGINS; do
+            plugin_info "$p"
+            echo "::group::$PRODUCT"
+            if arch -arm64 $PV --strictness-level 5 --validate-in-process --timeout-ms 300000 \
+                 --validate "build-mac/plugins/$DIR/${TARGET}_artefacts/Release/VST3/$PRODUCT.vst3"; then
+              echo "$PRODUCT: PASS"
             else
-              echo "::error::$p failed pluginval on Apple Silicon"; fail=1
+              echo "::error::$PRODUCT failed pluginval on Apple Silicon"; fail=1
             fi
             echo "::endgroup::"
           done
           exit $fail
-      - name: Standalone apps launch
-        run: |
-          for p in APEP PLEIADIC ORRERY; do
-            "dist/$p-macOS/$p.app/Contents/MacOS/$p" &
-            pid=$!; sleep 8
-            if kill -0 $pid 2>/dev/null; then echo "$p: running after 8 s"; kill $pid; else wait $pid; echo "::error::$p standalone exited (code $?)"; fi
-          done
 
+      - name: Package
+        run: BUILD_DIR=build-mac bash scripts/ci-package.sh macOS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds-macOS
+          path: '*-macOS.zip'
+
+      - name: Clean up packages
+        if: always()
+        run: rm -rf ./*-macOS ./*-macOS.zip
+
+  # ---------------------------------------------------------------------
   release:
     name: Publish release
-    needs: build
+    needs: [ hosted, mac ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

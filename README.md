@@ -133,20 +133,16 @@ You don't need to run CMake on your own machine. Every push to GitHub builds the
    git push -u origin main
    ```
 
-3. Open the repository's **Actions** tab. The **Build** run takes about 10 to 20 minutes, most of it compiling JUCE. When it's green, each platform's zip is under **Artifacts** at the bottom of the run.
+3. Open the repository's **Actions** tab to watch the **Build** run.
 
-Each run produces `APEP-<platform>.zip`, `ORRERY-<platform>.zip`, `PLEIADIC-<platform>.zip` and `VectorCoreTest-<platform>.zip`.
+**What builds when.**
+- *A push to `main`* builds Windows and Linux on GitHub's machines, only for the plugins whose files changed. A change to the shared core, UI or build files builds all of them, and documentation-only changes build none.
+- *Actions → Build → Run workflow* builds the platforms you choose.
+- *Publishing a release* builds everything.
 
-**Publishing a release:**
+macOS builds run on your own Apple Silicon Mac, set up once with [INSTALL-RUNNER.md](INSTALL-RUNNER.md). That uses no GitHub minutes. Each run's zips are under **Artifacts** at the bottom of the run.
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-When that run finishes, the **Releases** page has both plugins' zips for macOS, Windows and Linux. `INSTALL.md`, which is also inside each zip, says where the files go.
-
-You can also create the release on GitHub: open **Releases**, choose **Draft a new release**, type a new tag such as `v0.2.0`, and publish. The build then attaches the zips.
+**Publishing a release:** open **Releases**, choose **Draft a new release**, type a new tag such as `v0.1.0`, and publish. The build attaches one zip per plugin per platform (`APEP-macOS.zip`, `PLEIADIC-Windows.zip`, and so on). `INSTALL.md`, inside each zip, says where the files go. Your Mac needs to be on for the macOS zips.
 
 **If a run fails:** open the red step and copy its last 30 or so lines to me. Compile errors appear in the **Build** step.
 
