@@ -1,14 +1,12 @@
-# Builds APEP, ORRERY, PLEIADIC and VectorCoreTest.
+# Builds APEP, ORRERY, PLEIADIC and VectorCoreTest on GitHub's machines.
 #
-#   Push to main        Windows + Linux on GitHub's machines, only the plugins
-#                       that changed (scripts/ci-select.sh).
-#   Run workflow        Pick which platforms. "mac" builds on the self-hosted
-#   (manual)            Apple Silicon Mac only.
+#   Push to main        macOS, Windows and Linux, only the plugins that changed
+#                       (scripts/ci-select.sh).
+#   Run workflow        Everything, on the platforms you pick.
 #   Release (tag v*)    Everything, all platforms, then publishes the release
 #                       with one zip per plugin per platform.
 #
-# macOS builds run on a self-hosted runner (labels: self-hosted, macOS, ARM64),
-# which costs no GitHub minutes. See INSTALL-RUNNER.md.
+# This repository is public: never add a self-hosted runner to it.
 name: Build
 
 on:
@@ -24,7 +22,7 @@ on:
         default: all
 
 permissions:
-  contents: write
+  contents: read
 
 # A newer push to the same branch cancels the older run (tags never cancel).
 concurrency:
@@ -119,41 +117,44 @@ jobs:
           path: '*-${{ matrix.name }}.zip'
 
   # ---------------------------------------------------------------------
-  # macOS on the self-hosted Apple Silicon Mac (free, native arm64)
+  # macOS on a GitHub-hosted Apple Silicon Mac (universal build, tested natively)
   # ---------------------------------------------------------------------
   mac:
-    name: macOS (Apple Silicon, self-hosted)
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'windows-linux')
-    runs-on: [ self-hosted, macOS, ARM64 ]
-    env:
-      PLUGINS: apep pleiadic orrery vectortest
+    name: macOS
+    if: github.event_name == 'push' || inputs.platforms != 'windows-linux'
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
         with:
-          clean: false   # keep libs/ and build-mac/ between runs: rebuilds take minutes, not an hour
+          fetch-depth: 0   # needed to see what changed
+
+      - name: Choose plugins
+        run: bash scripts/ci-select.sh "${{ github.event_name }}" "${{ github.event.before }}" "${{ github.sha }}"
 
       - name: Tools
+        if: env.PLUGINS != ''
         run: |
           uname -m; sw_vers
-          command -v cmake || { echo "::error::cmake not found. Install it with: brew install cmake ninja"; exit 1; }
-          command -v ninja || { echo "::error::ninja not found. Install it with: brew install ninja"; exit 1; }
+          command -v ninja || brew install ninja
 
       - name: Fetch pinned libraries
+        if: env.PLUGINS != ''
         run: bash scripts/fetch-libs.sh
 
       - name: Configure (universal, Apple Silicon + Intel)
+        if: env.PLUGINS != ''
         run: cmake -S . -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
-      - name: Choose plugins (all)
-        run: bash scripts/ci-select.sh workflow_dispatch
-
       - name: Build
+        if: env.PLUGINS != ''
         run: cmake --build build-mac --parallel --target $TARGETS
 
       - name: Unit tests
-        run: ctest --test-dir build-mac --output-on-failure
+        if: env.PLUGINS != ''
+        run: ctest --test-dir build-mac --output-on-failure -R "$TESTS"
 
       - name: Sign (ad hoc) and check architectures
+        if: env.PLUGINS != ''
         run: |
           source scripts/ci-plugins.sh
           for p in $PLUGINS; do
@@ -168,8 +169,20 @@ jobs:
             done
           done
 
-      # Native arm64, editors included: their windows may flash open on the Mac.
+      - name: Package
+        if: env.PLUGINS != ''
+        run: BUILD_DIR=build-mac bash scripts/ci-package.sh macOS
+
+      - uses: actions/upload-artifact@v4
+        if: env.PLUGINS != ''
+        with:
+          name: builds-macOS
+          path: '*-macOS.zip'
+
+      # Native arm64, editors included. Runs after the upload so a failing
+      # plugin can still be downloaded and tried; a failure still blocks a release.
       - name: pluginval (Apple Silicon, with editors)
+        if: env.PLUGINS != ''
         run: |
           if [ ! -x pluginval.app/Contents/MacOS/pluginval ]; then
             curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
@@ -191,17 +204,19 @@ jobs:
           done
           exit $fail
 
-      - name: Package
-        run: BUILD_DIR=build-mac bash scripts/ci-package.sh macOS
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: builds-macOS
-          path: '*-macOS.zip'
-
-      - name: Clean up packages
-        if: always()
-        run: rm -rf ./*-macOS ./*-macOS.zip
+      - name: Standalone apps launch
+        if: env.PLUGINS != ''
+        run: |
+          source scripts/ci-plugins.sh
+          fail=0
+          for p in $PLUGINS; do
+            plugin_info "$p"
+            "build-mac/plugins/$DIR/${TARGET}_artefacts/Release/Standalone/$PRODUCT.app/Contents/MacOS/$PRODUCT" &
+            pid=$!; sleep 8
+            if kill -0 $pid 2>/dev/null; then echo "$PRODUCT: still running after 8 s"; kill $pid; wait $pid || true
+            else echo "::error::$PRODUCT standalone exited"; fail=1; fi
+          done
+          exit $fail
 
   # ---------------------------------------------------------------------
   release:
@@ -209,6 +224,8 @@ jobs:
     needs: [ hosted, mac ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:

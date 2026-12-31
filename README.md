@@ -136,15 +136,15 @@ You don't need to run CMake on your own machine. Every push to GitHub builds the
 3. Open the repository's **Actions** tab to watch the **Build** run.
 
 **What builds when.**
-- *A push to `main`* builds Windows and Linux on GitHub's machines, only for the plugins whose files changed. A change to the shared core, UI or build files builds all of them, and documentation-only changes build none.
+- *A push to `main`* builds macOS, Windows and Linux, only for the plugins whose files changed. A change to the shared core, UI or build files builds all of them, and documentation-only changes build none.
 - *Actions → Build → Run workflow* builds the platforms you choose.
 - *Publishing a release* builds everything.
 
-macOS builds run on your own Apple Silicon Mac, set up once with [INSTALL-RUNNER.md](INSTALL-RUNNER.md). That uses no GitHub minutes. Each run's zips are under **Artifacts** at the bottom of the run.
+All builds run on GitHub's machines, which are free for public repositories. Don't add a self-hosted runner to this repository while it is public. Each run's zips are under **Artifacts** at the bottom of the run.
 
-**Publishing a release:** open **Releases**, choose **Draft a new release**, type a new tag such as `v0.1.0`, and publish. The build attaches one zip per plugin per platform (`APEP-macOS.zip`, `PLEIADIC-Windows.zip`, and so on). `INSTALL.md`, inside each zip, says where the files go. Your Mac needs to be on for the macOS zips.
+**Publishing a release:** open **Releases**, choose **Draft a new release**, type a new tag such as `v0.1.0`, and publish. The build attaches one zip per plugin per platform (`APEP-macOS.zip`, `PLEIADIC-Windows.zip`, and so on). `INSTALL.md`, inside each zip, says where the files go.
 
-**If a run fails:** open the red step and copy its last 30 or so lines to me. Compile errors appear in the **Build** step.
+**If a run fails:** open the red step and read its last 30 or so lines. Compile errors appear in the **Build** step.
 
 ### Building locally (optional)
 
