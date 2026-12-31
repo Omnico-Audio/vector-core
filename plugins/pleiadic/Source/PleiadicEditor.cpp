@@ -172,7 +172,7 @@ void PleiadicEditor::paintStars (juce::Graphics& g, juce::Rectangle<float> field
     const juce::Point<float> puck (field.getX() + t.puckX * field.getWidth(), field.getBottom() - t.puckY * field.getHeight());
     const float reach = juce::jmin (field.getWidth(), field.getHeight()) * 0.30f;
     constexpr int n = 90;
-    std::array<juce::Point<float>, size_t (n)> near;
+    std::array<juce::Point<float>, size_t (n)> closeStars;
     int numNear = 0;
     juce::Random rnd (7);   // the same sky every frame
     for (int i = 0; i < n; ++i)
@@ -185,15 +185,15 @@ void PleiadicEditor::paintStars (juce::Graphics& g, juce::Rectangle<float> field
         const float flare = size * (1.0f + closeness * (0.8f + 2.0f * occ));
         g.setColour ((i % 5 == 0 ? ui::Colours::node : ui::Colours::accent).withAlpha (0.25f + 0.65f * closeness));
         g.fillEllipse (juce::Rectangle<float> (flare * 2.0f, flare * 2.0f).withCentre (star));
-        if (closeness > 0.0f) near[size_t (numNear++)] = star;
+        if (closeness > 0.0f) closeStars[size_t (numNear++)] = star;
     }
     for (int i = 0; i < numNear; ++i)
         for (int k = i + 1; k < numNear; ++k)
         {
-            const float d = near[size_t (i)].getDistanceFrom (near[size_t (k)]);
+            const float d = closeStars[size_t (i)].getDistanceFrom (closeStars[size_t (k)]);
             if (d > reach * 0.62f) continue;
             g.setColour (ui::Colours::accent.withAlpha ((0.16f + 0.3f * occ) * (1.0f - d / (reach * 0.62f))));
-            g.drawLine (juce::Line<float> (near[size_t (i)], near[size_t (k)]), 1.1f);
+            g.drawLine (juce::Line<float> (closeStars[size_t (i)], closeStars[size_t (k)]), 1.1f);
         }
 }
 

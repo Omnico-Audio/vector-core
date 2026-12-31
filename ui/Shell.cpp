@@ -64,7 +64,7 @@ namespace ui
         const float r = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 9.0f;
         const auto col = x ? Colours::accent : Colours::node;
         constexpr float pi = juce::MathConstants<float>::pi;
-        auto angle = [] (float v) { return pi * 1.25f + pi * 1.5f * v; };
+        auto angle = [pi] (float v) { return pi * 1.25f + pi * 1.5f * v; };
         auto at = [&] (float v, float rad) { return c.getPointOnCircumference (rad, angle (v)); };
 
         for (int i = 0; i <= 10; ++i)
