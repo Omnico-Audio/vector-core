@@ -34,8 +34,9 @@ namespace ui
         static inline const juce::Colour grid       { 0xff262a33 };
         static inline const juce::Colour text       { 0xffd8dde6 };
         static inline const juce::Colour dim        { 0xff7c8494 };
-        static inline const juce::Colour accent     { 0xff4fd1c5 };   // puck, live values
-        static inline const juce::Colour node       { 0xffe0a33a };   // snapshots
+        // Each plugin sets its own pair in its editor (one plugin per binary).
+        static inline juce::Colour accent           { 0xff4fd1c5 };   // puck, live values, Puck X
+        static inline juce::Colour node             { 0xffe0a33a };   // snapshots, Puck Y
         static inline const juce::Colour mod        { 0xffb07cf0 };   // modulation
     };
 
@@ -55,7 +56,13 @@ namespace ui
         std::function<void()> onEditNodeChanged;
         bool isDragging() const noexcept { return draggingPuck; }
 
+        // A plugin's own artwork: behind the snapshots, and over everything.
+        using Painter = std::function<void (juce::Graphics&, juce::Rectangle<float> field, const vc::Telemetry&)>;
+        Painter paintBehind, paintOver;
+        void setShowHints (bool on) { showHints = on; repaint(); }
+
     private:
+        bool showHints = true;
         juce::Point<float> toScreen (float x, float y) const;
         juce::Point<float> toField (juce::Point<float> p) const;
         int nodeAt (juce::Point<float> screen) const;
@@ -75,7 +82,11 @@ namespace ui
     // A knob for one morphable parameter. The knob position is the value stored
     // in the snapshot being edited; the outer ring shows the live (morphed and
     // modulated) value, so modulated knobs visibly move.
-    class ModKnob : public juce::Component
+    //
+    // Drop a source handle on it to modulate it. Each route shows as a dot at the
+    // top right: drag the dot for depth (all snapshots), alt-drag the knob for the
+    // newest route's depth in the edited snapshot only.
+    class ModKnob : public juce::Component, public juce::DragAndDropTarget
     {
     public:
         ModKnob (Host& p, int paramIndex);
@@ -95,8 +106,24 @@ namespace ui
         std::function<void (int)> onFocus;
         // "No silent controls": returns why this knob currently does nothing, or empty.
         std::function<juce::String()> silentReason;
+        // Side-panel controls move every snapshot together, so they act the same
+        // wherever the puck is. Differences between snapshots are kept.
+        void setAllSnapshots (bool on) { allSnapshots = on; }
+        // Leaves this off the front of the name, where the page already says it.
+        void setHiddenPrefix (juce::String prefix) { hiddenPrefix = std::move (prefix); repaint(); }
 
-    private:
+        bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("src:"); }
+        void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
+        void itemDragExit (const SourceDetails&) override  { dropHover = false; repaint(); }
+        void itemDropped (const SourceDetails&) override;
+
+    protected:
+        virtual float dragAmount (const juce::MouseEvent& e) const { return -float (e.getDistanceFromDragStartY()); }
+        std::vector<int> routesForParam() const;
+        juce::Point<float> routeDot (int slot) const { return { float (getWidth()) - 7.0f, 7.0f + 11.0f * float (slot) }; }
+        void drawRouteDots (juce::Graphics&) const;
+        bool isLocked() const { return proc.core().state().isLocked[size_t (param)] != 0; }
+        void moveAllSnapshots (float delta);
         float storedValue() const;
         void showMenu();
         int  lastRouteForParam() const;
@@ -104,9 +131,25 @@ namespace ui
         Host& proc;
         int param;
         float live = 0.0f, base = 0.0f;
-        float dragStartValue = 0.0f, dragStartDepth = 0.0f;
+        float dragStartValue = 0.0f, dragStartBase = 0.0f, dragStartDepth = 0.0f;
         int dragRoute = -1;
-        bool modulated = false;
+        bool modulated = false, allSnapshots = false, dropHover = false, dragging = false, dragAllDepths = false;
+        std::array<float, vc::kMaxNodes> dragStartAll {};
+        juce::String hiddenPrefix;
+    };
+
+    juce::Colour sourceColour (int sourceId);
+
+    // A "+" that is dragged onto a knob to modulate it with this source.
+    class SourceHandle : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        explicit SourceHandle (int sourceId) { setSource (sourceId); setMouseCursor (juce::MouseCursor::DraggingHandCursor); setRepaintsOnMouseActivity (true); }
+        void setSource (int sourceId);
+        void paint (juce::Graphics&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+    private:
+        int source = 0;
     };
 
     // Shape editor for one MSEG: click to add a point, drag to move it,
@@ -140,6 +183,7 @@ namespace ui
         float dragStartCurve = 0.0f;
         juce::ComboBox selector;
         juce::TextButton randomButton { "Random" }, saveButton { "Save shape" }, loadButton { "Load shape" };
+        SourceHandle handle { vc::SrcMseg1 };
         std::unique_ptr<ModKnob> humanKnob, divKnob;
         std::unique_ptr<juce::FileChooser> chooser;
         uint32_t randomSeed = 1;
@@ -151,6 +195,7 @@ namespace ui
     {
     public:
         explicit ReadoutPanel (Host& p) : proc (p) {}
+        int focused() const noexcept { return focus; }
         void setFocus (int paramIndex, juce::String silentNote) { focus = paramIndex; silent = std::move (silentNote); repaint(); }
         void setHelpMode (bool on) { helpMode = on; repaint(); }
         void update (const vc::Telemetry& t);
@@ -189,6 +234,7 @@ namespace ui
         KnobPage (Host& h, const std::vector<int>& params, int columns);
         void update (const vc::Telemetry& t) { for (auto* k : knobs) k->update (t); }
         void resized() override;
+        void setHiddenPrefix (const juce::String& prefix) { for (auto* k : knobs) k->setHiddenPrefix (prefix); }
         ModKnob* knobFor (int param) const;
         std::function<void (int)> onFocus;
         juce::OwnedArray<ModKnob> knobs;

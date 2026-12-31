@@ -1,21 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "Components.h"
+#include "Shell.h"
 #include "PleiadicProcessor.h"
-
-// Drawn over the XY pad: ghost pucks (where your path was, beats ago) and, in
-// buffer-map mode, the map's axes.
-class GhostOverlay : public juce::Component
-{
-public:
-    explicit GhostOverlay (PleiadicProcessor& p) : proc (p) { setInterceptsMouseClicks (false, false); }
-    void update (const vc::Telemetry& t) { last = t; repaint(); }
-    void paint (juce::Graphics&) override;
-private:
-    PleiadicProcessor& proc;
-    vc::Telemetry last;
-};
 
 // The newest decisions, oldest on the left: what each event chose.
 class DecisionStrip : public juce::Component
@@ -42,42 +29,33 @@ private:
     float shownBack = 0, shownLen = 0, glow = 0;
 };
 
-class PleiadicEditor : public juce::AudioProcessorEditor, private juce::Timer
+// The back page's sound controls: what is happening now, then the glitch,
+// motion and effect settings in tabs.
+class PleiadicSound : public juce::Component
+{
+public:
+    explicit PleiadicSound (PleiadicProcessor&);
+    void update (const vc::Telemetry&);
+    void resized() override;
+    std::unique_ptr<ui::KnobPage> glitchPage, motionPage, fxPage;
+private:
+    DecisionStrip strip;
+    BufferView buffer;
+    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
+};
+
+class PleiadicEditor : public ui::Shell
 {
 public:
     explicit PleiadicEditor (PleiadicProcessor&);
-    ~PleiadicEditor() override;
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
 private:
-    void timerCallback() override;
-    void syncControls();
-    void focusOn (int param);
-    juce::String silentReasonFor (int param);
-    void savePreset();
-    void loadPreset();
-    juce::File presetsFolder() const;
+    juce::String silentReasonFor (int param) override;
+    void updateSound (const vc::Telemetry& t) override { sound.update (t); }
+    void paintStars (juce::Graphics&, juce::Rectangle<float>, const vc::Telemetry&);
+    void paintGhosts (juce::Graphics&, juce::Rectangle<float>, const vc::Telemetry&);
 
     PleiadicProcessor& proc;
-    ui::XYPad pad;
-    GhostOverlay ghosts;
-    ui::ReadoutPanel readout;
-    ui::PathRecorder recorder;
-    DecisionStrip strip;
-    BufferView buffer;
-    ui::MsegEditor msegEditor;
-    std::unique_ptr<ui::KnobPage> glitchPage, motionPage, fxPage, gearsPage;
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    std::unique_ptr<ui::ModKnob> inGainKnob, outGainKnob, entropyKnob;
-    juce::OwnedArray<ui::SourceMeter> meters;
-    juce::OwnedArray<juce::Slider> macroSliders;
-    juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> macroAttachments;
-    juce::ComboBox modeBox, motionBox;
-    juce::TextButton recordButton { "Record path" }, demoButton { "Corners demo" }, resetButton { "Init" },
-                     savePresetButton { "Save preset" }, loadPresetButton { "Load preset" }, helpButton { "?" };
-    juce::Label editLabel, infoLabel;
-    std::unique_ptr<juce::FileChooser> chooser;
+    PleiadicSound sound;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PleiadicEditor)
 };

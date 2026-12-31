@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(VC_BUILD_TESTS  "Build the Vector Core unit tests and render tool" ON)
 option(VC_BUILD_PLUGIN "Build the JUCE plugins (needs libs/ or downloads JUCE and clap-juce-extensions)" ON)
+option(VC_BUILD_UI_CHECK "Build <plugin>_ui_check: opens each editor, checks it and saves pictures (needs a display)" OFF)
 
 # ---- Vector Core: framework-free library --------------------------------------
 add_library(vector_core STATIC core/src/VectorCore.cpp)
@@ -56,4 +57,14 @@ if(VC_BUILD_PLUGIN)
     add_subdirectory(plugins/orrery)
     add_subdirectory(plugins/apep)
     add_subdirectory(plugins/pleiadic)
+    if(VC_BUILD_UI_CHECK)
+        foreach(p Apep Orrery Pleiadic)
+            string(TOLOWER ${p} lower)
+            target_compile_definitions(${p} PUBLIC JUCE_MODAL_LOOPS_PERMITTED=1)   # the check runs the timers itself
+            add_executable(${lower}_ui_check tools/ui_check.cpp)
+            target_include_directories(${lower}_ui_check PRIVATE ui $<TARGET_PROPERTY:${p},INCLUDE_DIRECTORIES>)
+            target_compile_definitions(${lower}_ui_check PRIVATE $<TARGET_PROPERTY:${p},COMPILE_DEFINITIONS>)
+            target_link_libraries(${lower}_ui_check PRIVATE ${p} vector_core)
+        endforeach()
+    endif()
 endif()

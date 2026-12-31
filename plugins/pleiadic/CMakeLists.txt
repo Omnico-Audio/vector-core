@@ -22,7 +22,8 @@ clap_juce_extensions_plugin(TARGET Pleiadic
 target_sources(Pleiadic PRIVATE
     Source/PleiadicProcessor.cpp
     Source/PleiadicEditor.cpp
-    ${PROJECT_SOURCE_DIR}/ui/Components.cpp)
+    ${PROJECT_SOURCE_DIR}/ui/Components.cpp
+    ${PROJECT_SOURCE_DIR}/ui/Shell.cpp)
 
 target_include_directories(Pleiadic PRIVATE ${PROJECT_SOURCE_DIR}/ui)
 

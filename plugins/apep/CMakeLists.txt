@@ -22,7 +22,8 @@ clap_juce_extensions_plugin(TARGET Apep
 target_sources(Apep PRIVATE
     Source/ApepProcessor.cpp
     Source/ApepEditor.cpp
-    ${PROJECT_SOURCE_DIR}/ui/Components.cpp)
+    ${PROJECT_SOURCE_DIR}/ui/Components.cpp
+    ${PROJECT_SOURCE_DIR}/ui/Shell.cpp)
 
 target_include_directories(Apep PRIVATE ${PROJECT_SOURCE_DIR}/ui)
 

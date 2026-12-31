@@ -48,7 +48,13 @@ namespace ui
         g.fillRoundedRectangle (area, 8.0f);
 
         const auto r = area.reduced (14.0f);
-        g.setColour (Colours::grid);
+        if (paintBehind)
+        {
+            const juce::Graphics::ScopedSaveState save (g);
+            g.reduceClipRegion (getLocalBounds());
+            paintBehind (g, r, last);
+        }
+        g.setColour (Colours::grid.withAlpha (paintBehind ? 0.45f : 1.0f));
         for (int i = 0; i <= 8; ++i)
         {
             const float fx = r.getX() + r.getWidth() * float (i) / 8.0f;
@@ -78,7 +84,7 @@ namespace ui
             }
             g.setColour (Colours::dim);
             g.setFont (11.0f);
-            g.drawText (juce::String (i + 1), juce::Rectangle<float> (20, 14).withCentre (c.translated (0, -16)),
+            g.drawText (juce::String (i + 1), juce::Rectangle<float> (20, 14).withCentre (c.translated (0.0f, c.y < r.getY() + 20.0f ? 16.0f : -16.0f)),
                         juce::Justification::centred);
         }
 
@@ -102,6 +108,9 @@ namespace ui
         g.setColour (Colours::accent);
         g.fillEllipse (juce::Rectangle<float> (16, 16).withCentre (pc));
 
+        if (paintOver) paintOver (g, r, last);
+
+        if (! showHints) return;
         g.setColour (Colours::dim);
         g.setFont (11.0f);
         g.drawText ("drag: move  |  shift-click node: edit it  |  right-click: snapshot menu"
@@ -275,7 +284,60 @@ namespace ui
     float ModKnob::storedValue() const
     {
         const auto& s = proc.core().state();
-        return s.isLocked[size_t (param)] ? s.locked[size_t (param)] : s.values[size_t (s.editNode)][size_t (param)];
+        if (s.isLocked[size_t (param)]) return s.locked[size_t (param)];
+        if (allSnapshots && ! dragging) return base;     // what the morph gives at the puck
+        if (allSnapshots) return dragStartValue;         // moved along with the drag
+        return s.values[size_t (s.editNode)][size_t (param)];
+    }
+
+    void ModKnob::moveAllSnapshots (float delta)
+    {
+        const juce::ScopedLock sl (proc.stateLock());
+        auto& s = proc.core().state();
+        for (size_t n = 0; n < s.values.size(); ++n)
+            s.values[n][size_t (param)] = juce::jlimit (0.0f, 1.0f, dragStartAll[n] + delta);
+        proc.core().commit();
+    }
+
+    std::vector<int> ModKnob::routesForParam() const
+    {
+        std::vector<int> found;
+        const auto& s = proc.core().state();
+        for (int r = 0; r < vc::kMaxRoutes; ++r)
+        {
+            const auto& rt = s.routes[size_t (r)];
+            if (rt.enabled && rt.target == vc::RouteTarget::Param && rt.destIndex == param) found.push_back (r);
+        }
+        return found;
+    }
+
+    void ModKnob::drawRouteDots (juce::Graphics& g) const
+    {
+        const auto routes = routesForParam();
+        for (int i = 0; i < juce::jmin (5, int (routes.size())); ++i)
+        {
+            const auto& rt = proc.core().state().routes[size_t (routes[size_t (i)])];
+            g.setColour (sourceColour (rt.source));
+            g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (routeDot (i)));
+        }
+        if (dropHover)
+        {
+            g.setColour (Colours::accent);
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 6.0f, 2.0f);
+        }
+    }
+
+    void ModKnob::itemDropped (const SourceDetails& d)
+    {
+        dropHover = false;
+        const int source = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
+        const juce::ScopedLock sl (proc.stateLock());
+        auto& c = proc.core();
+        // Dropping a source twice keeps the route and its depth.
+        if (c.findRoute (source, vc::RouteTarget::Param, param) < 0)
+            c.addRoute (source, vc::RouteTarget::Param, param, 0.25f, source <= vc::SrcLfo4);
+        if (onFocus) onFocus (param);
+        repaint();
     }
 
     int ModKnob::lastRouteForParam() const
@@ -309,8 +371,11 @@ namespace ui
         const juce::String silentNote = silentReason ? silentReason() : juce::String();
         if (silentNote.isNotEmpty()) g.beginTransparencyLayer (0.35f);   // "no silent controls": visibly inactive
 
+        // Dial and labels as one block, centred.
+        const float side = juce::jmin (area.getWidth(), area.getHeight() - 30.0f);
+        area = area.withSizeKeepingCentre (area.getWidth(), side + 30.0f);
         auto labelArea = area.removeFromBottom (30.0f);
-        const float size = juce::jmin (area.getWidth(), area.getHeight()) - 8.0f;
+        const float size = side - 8.0f;
         const auto c = area.getCentre();
         const float radius = size * 0.5f;
         static constexpr float a0 = juce::MathConstants<float>::pi * 1.25f;
@@ -337,7 +402,7 @@ namespace ui
             const float d = s.routeDepth[size_t (s.editNode)][size_t (r)];
             const float lo = rt.bipolar ? stored - std::abs (d) : stored + juce::jmin (0.0f, d);
             const float hi = rt.bipolar ? stored + std::abs (d) : stored + juce::jmax (0.0f, d);
-            arc (lo, hi, ring, 2.0f, Colours::mod.withAlpha (0.8f));
+            arc (lo, hi, ring, 2.0f, sourceColour (rt.source).withAlpha (0.8f));
             ring += 3.0f;
         }
 
@@ -355,18 +420,36 @@ namespace ui
         const auto text = proc.describe (param, live);
         g.setFont (12.0f);
         g.setColour (Colours::text);
-        g.drawText (text.name + (locked ? " (locked)" : ""), labelArea.removeFromTop (15.0f), juce::Justification::centred);
+        auto name = text.name;
+        if (hiddenPrefix.isNotEmpty() && name.startsWith (hiddenPrefix))
+        {
+            name = name.substring (hiddenPrefix.length()).trimStart();
+            name = name.substring (0, 1).toUpperCase() + name.substring (1);
+        }
+        // Side-panel controls act on every snapshot anyway, so a lock changes nothing there.
+        g.drawFittedText (name, labelArea.removeFromTop (15.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
         g.setColour (Colours::dim);
-        g.drawText (text.value + (s.presetHold[size_t (param)] ? "  (held)" : ""), labelArea, juce::Justification::centred);
+        g.drawFittedText (text.value + (locked && ! allSnapshots ? " (locked)" : "") + (s.presetHold[size_t (param)] ? " (held)" : ""),
+                          labelArea.toNearestInt(), juce::Justification::centred, 1, 0.6f);
         if (silentNote.isNotEmpty()) g.endTransparencyLayer();
+        drawRouteDots (g);
     }
 
     void ModKnob::mouseDown (const juce::MouseEvent& e)
     {
         if (onFocus) onFocus (param);
         if (e.mods.isPopupMenu()) { showMenu(); return; }
+        dragging = false;
         dragStartValue = storedValue();
         dragRoute = e.mods.isAltDown() ? lastRouteForParam() : -1;
+        dragAllDepths = false;
+        const auto& st = proc.core().state();
+        const auto routes = routesForParam();
+        for (int i = 0; i < juce::jmin (5, int (routes.size())); ++i)
+            if (routeDot (i).getDistanceFrom (e.position) < 6.0f) { dragRoute = routes[size_t (i)]; dragAllDepths = true; }
+        for (size_t n = 0; n < dragStartAll.size(); ++n)
+            dragStartAll[n] = dragAllDepths ? st.routeDepth[n][size_t (dragRoute)] : st.values[n][size_t (param)];
+        dragStartBase = dragStartValue;
         if (dragRoute >= 0)
             dragStartDepth = proc.core().state().routeDepth[size_t (proc.core().state().editNode)][size_t (dragRoute)];
     }
@@ -374,23 +457,41 @@ namespace ui
     void ModKnob::mouseDrag (const juce::MouseEvent& e)
     {
         if (e.mods.isPopupMenu()) return;
-        const float delta = -float (e.getDistanceFromDragStartY()) / (e.mods.isShiftDown() ? 800.0f : 200.0f);
+        const float delta = dragAmount (e) / (e.mods.isShiftDown() ? 800.0f : 200.0f);
         const juce::ScopedLock sl (proc.stateLock());
         auto& c = proc.core();
-        if (dragRoute >= 0)
-            c.setRouteDepth (c.state().editNode, dragRoute, dragStartDepth + delta);   // alt-drag: route depth
+        if (dragRoute >= 0 && dragAllDepths)       // the route's dot: depth in every snapshot
+        {
+            for (size_t n = 0; n < dragStartAll.size(); ++n)
+                c.state().routeDepth[n][size_t (dragRoute)] = juce::jlimit (-1.0f, 1.0f, dragStartAll[n] + delta);
+            c.commit();
+        }
+        else if (dragRoute >= 0)
+            c.setRouteDepth (c.state().editNode, dragRoute, dragStartDepth + delta);   // alt-drag: this snapshot only
+        else if (allSnapshots && ! isLocked())
+        {
+            dragging = true;
+            dragStartValue = juce::jlimit (0.0f, 1.0f, dragStartBase + delta);
+            moveAllSnapshots (delta);
+        }
         else
             c.setValueInEditNode (param, juce::jlimit (0.0f, 1.0f, dragStartValue + delta));
         repaint();
     }
 
-    void ModKnob::mouseUp (const juce::MouseEvent&) { dragRoute = -1; }
+    void ModKnob::mouseUp (const juce::MouseEvent&) { dragRoute = -1; dragging = false; repaint(); }
 
     void ModKnob::mouseDoubleClick (const juce::MouseEvent&)
     {
         const juce::ScopedLock sl (proc.stateLock());
         const auto& spec = proc.core().spec (param);
-        proc.core().setValueInEditNode (param, spec.toNormalized (spec.defaultValue));
+        const float def = spec.toNormalized (spec.defaultValue);
+        if (allSnapshots && ! isLocked())
+        {
+            for (auto& node : proc.core().state().values) node[size_t (param)] = def;
+            proc.core().commit();
+        }
+        else proc.core().setValueInEditNode (param, def);
         repaint();
     }
 
@@ -423,7 +524,7 @@ namespace ui
         m.addSubMenu ("Morph curve", curves);
         m.addItem (10, "Lock (exclude from morphing)", true, s.isLocked[size_t (param)] != 0);
         m.addItem (12, "Hold when loading presets", true, s.presetHold[size_t (param)] != 0);
-        m.addItem (11, "Alt-drag the knob to change the newest route's depth", false);
+        m.addItem (11, "Drag a dot: that source's depth. Alt-drag the knob: newest depth, this snapshot only", false);
 
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int res)
         {
@@ -455,6 +556,48 @@ namespace ui
             }
             repaint();
         });
+    }
+
+    // =====================================================================
+    // SourceHandle
+    // =====================================================================
+
+    juce::Colour sourceColour (int s)
+    {
+        if (s == vc::SrcPuckX) return Colours::accent;
+        if (s == vc::SrcPuckY) return Colours::node;
+        if (s >= vc::SrcMseg1 && s <= vc::SrcMseg4) return Colours::mod;
+        if (s <= vc::SrcLfo4) return juce::Colour (0xff7fd36b);
+        if (s >= vc::SrcMacro1) return juce::Colour (0xffe8e36a);
+        return juce::Colour (0xff6fb4ff);
+    }
+
+    void SourceHandle::setSource (int s)
+    {
+        source = s;
+        setTooltip ("Drag onto a knob to modulate it with " + juce::String (vc::sourceName (s)));
+        repaint();
+    }
+
+    void SourceHandle::paint (juce::Graphics& g)
+    {
+        const auto c = getLocalBounds().toFloat().getCentre();
+        const float r = juce::jmin (8.0f, float (juce::jmin (getWidth(), getHeight())) * 0.5f - 1.0f);
+        const auto col = sourceColour (source);
+        g.setColour (col.withAlpha (isMouseOverOrDragging() ? 0.55f : 0.2f));
+        g.fillEllipse (juce::Rectangle<float> (r * 2, r * 2).withCentre (c));
+        g.setColour (col);
+        g.drawEllipse (juce::Rectangle<float> (r * 2, r * 2).withCentre (c), 1.2f);
+        g.drawLine (c.x - r * 0.5f, c.y, c.x + r * 0.5f, c.y, 1.6f);
+        g.drawLine (c.x, c.y - r * 0.5f, c.x, c.y + r * 0.5f, 1.6f);
+    }
+
+    void SourceHandle::mouseDrag (const juce::MouseEvent& e)
+    {
+        if (e.getDistanceFromDragStart() < 3) return;
+        if (auto* dnd = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (! dnd->isDragAndDropActive())
+                dnd->startDragging ("src:" + juce::String (source), this);
     }
 
     // =====================================================================
@@ -501,6 +644,7 @@ namespace ui
                 });
         };
         for (auto* b : { &randomButton, &saveButton, &loadButton }) addAndMakeVisible (b);
+        addAndMakeVisible (handle);
         selectMseg (0);
     }
 
@@ -513,6 +657,7 @@ namespace ui
     {
         index = juce::jlimit (0, vc::kNumMsegs - 1, i);
         selector.setSelectedId (index + 1, juce::dontSendNotification);
+        handle.setSource (vc::SrcMseg1 + index);
         humanKnob = std::make_unique<ModKnob> (proc, proc.core().msegIdx[size_t (index)].humanize);
         divKnob   = std::make_unique<ModKnob> (proc, proc.core().msegIdx[size_t (index)].div);
         const int syncParam = proc.core().msegIdx[size_t (index)].sync;
@@ -520,6 +665,7 @@ namespace ui
         { return proc.core().readTelemetry()->finalNorm[size_t (syncParam)] < 0.5f ? juce::String ("Sync is off: the free Rate is used") : juce::String(); };
         for (auto* k : { humanKnob.get(), divKnob.get() })
         {
+            k->setHiddenPrefix ("MSEG " + juce::String (index + 1));
             k->onFocus = [this] (int prm) { if (onKnobFocus) onKnobFocus (prm); };
             addAndMakeVisible (k);
         }
@@ -531,6 +677,7 @@ namespace ui
     {
         auto r = getLocalBounds();
         auto top = r.removeFromTop (26);
+        handle.setBounds (top.removeFromLeft (22)); top.removeFromLeft (4);
         selector.setBounds (top.removeFromLeft (100)); top.removeFromLeft (6);
         randomButton.setBounds (top.removeFromLeft (70)); top.removeFromLeft (6);
         saveButton.setBounds (top.removeFromLeft (90)); top.removeFromLeft (6);
@@ -608,8 +755,9 @@ namespace ui
 
         g.setColour (Colours::dim);
         g.setFont (11.0f);
-        g.drawText ("click: add point  |  drag: move  |  alt-drag: bend  |  double-click: remove",
-                    a.toNearestInt().removeFromBottom (14), juce::Justification::centredRight);
+        const juce::String hint = a.getWidth() > 430.0f ? "click: add point  |  drag: move  |  alt-drag: bend  |  double-click: remove"
+                                                       : "click: add  |  alt-drag: bend  |  double-click: remove";
+        g.drawFittedText (hint, a.toNearestInt().removeFromTop (14), juce::Justification::centred, 1, 0.8f);
     }
 
     void MsegEditor::mouseDown (const juce::MouseEvent& e)
@@ -736,7 +884,7 @@ namespace ui
         if (silent.isNotEmpty())
         {
             g.setColour (juce::Colours::orange);
-            g.drawText ("Inactive: " + silent, r.removeFromTop (16.0f), juce::Justification::centredLeft);
+            g.drawFittedText ("Inactive: " + silent, r.removeFromTop (30.0f).toNearestInt(), juce::Justification::topLeft, 2);
         }
         if (helpMode)
         {

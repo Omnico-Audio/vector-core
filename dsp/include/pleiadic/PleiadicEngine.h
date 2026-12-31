@@ -800,13 +800,11 @@ namespace pleiadic
             setAll (ids.motion, 0.35f);
             setAll (ids.ghosts, 1.0f); setAll (ids.ghostDelay, 3.0f);
 
-            // Macro 1 drives Entropy; the random source wobbles the grain size.
-            const int r1 = v.addRoute (vc::SrcMacro1, vc::RouteTarget::Param, d[dEntropy], 0.5f, true);
-            (void) r1;
+            // The random source wobbles the grain size. Entropy stays at its neutral
+            // 0.5: a macro route here would silence the plugin, since macros start at 0.
             v.addRoute (vc::SrcRandom, vc::RouteTarget::Param, d[dGrainSize], 0.15f, true);
             v.state().puck.motion = vc::PuckMotion::Manual;
             v.commit();
-            v.setMacro (0, 0.5f);
         }
 
     private:

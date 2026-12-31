@@ -112,133 +112,99 @@ void CurveView::paint (juce::Graphics& g)
 // ApepEditor
 // =====================================================================
 
-ApepEditor::ApepEditor (ApepProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), pad (p), readout (p), recorder (p), grid (p), curveView (p), msegEditor (p)
+ApepSound::ApepSound (ApepProcessor& p) : proc (p), grid (p), curveView (p)
 {
-    auto& c = proc.core();
-    const auto& ids = proc.getEngine().paramIds();
-    auto focus = [this] (int prm) { focusOn (prm); };
-
-    addAndMakeVisible (pad);
-    addAndMakeVisible (readout);
     addAndMakeVisible (grid);
     addAndMakeVisible (curveView);
-    pad.onEditNodeChanged = [this] { syncControls(); };
-    grid.onSelect = [this] (int k) { selectCell (k); tabs.setCurrentTabIndex (0); };
-    msegEditor.onKnobFocus = focus;
-
-    std::vector<int> master;
-    for (int prm : { ids.gridMode, ids.splitSens, ids.splitLength, ids.monoBelow, ids.tilt, ids.mix, ids.oversample, ids.latencyMode,
-                     ids.clipDrive, ids.clipKnee, ids.ceiling, ids.truePeak, ids.matchLoudness, ids.delta }) master.push_back (prm);
-    masterPage = std::make_unique<ui::KnobPage> (proc, master, 7);
-
-    std::vector<int> gears { c.gearIdx.division, c.gearIdx.scale };
-    for (int i = 0; i < vc::kNumLfos; ++i)
-        for (int prm : { c.lfoIdx[size_t (i)].gear, c.lfoIdx[size_t (i)].ratio, c.lfoIdx[size_t (i)].shape }) gears.push_back (prm);
-    gearsPage = std::make_unique<ui::KnobPage> (proc, gears, 7);
-
-    for (auto* page : { masterPage.get(), gearsPage.get() })
-    {
-        page->onFocus = focus;
-        for (auto* k : page->knobs) { const int prm = k->paramIndex(); k->silentReason = [this, prm] { return silentReasonFor (prm); }; }
-    }
-
-    const auto tabColour = ui::Colours::panel;
-    tabs.addTab ("Cell", tabColour, &cellHolder, false);
-    tabs.addTab ("Grid + master", tabColour, masterPage.get(), false);
-    tabs.addTab ("Gears", tabColour, gearsPage.get(), false);
-    tabs.addTab ("MSEG", tabColour, &msegEditor, false);
-    tabs.setTabBarDepth (28);
-    addAndMakeVisible (tabs);
-    selectCell (grid.selected);
-
-    inGainKnob = std::make_unique<ui::ModKnob> (proc, ids.inGain);
-    outGainKnob = std::make_unique<ui::ModKnob> (proc, ids.outGain);
-    for (auto* k : { inGainKnob.get(), outGainKnob.get() }) { k->onFocus = focus; addAndMakeVisible (k); }
-
-    for (int s : { vc::SrcLfo1, vc::SrcLfo2, vc::SrcStep1, vc::SrcFollower, vc::SrcTransient, vc::SrcRandom, vc::SrcPuckSpeed, vc::SrcPuckAngle })
-        addAndMakeVisible (meters.add (new ui::SourceMeter (s)));
-    for (int i = 0; i < vc::kNumMacros; ++i)
-    {
-        auto* s = macroSliders.add (new juce::Slider (juce::Slider::LinearVertical, juce::Slider::NoTextBox));
-        s->setColour (juce::Slider::trackColourId, ui::Colours::mod);
-        s->setTooltip ("Macro " + juce::String (i + 1));
-        addAndMakeVisible (s);
-        macroAttachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (proc.params(), ApepProcessor::macroId (i), *s));
-    }
-
-    modeBox.addItem ("Corners (4 snapshots)", 1);
-    modeBox.addItem ("Constellation (up to 32)", 2);
-    modeBox.onChange = [this]
-    {
-        const juce::ScopedLock sl (proc.stateLock());
-        auto& s = proc.core().state();
-        s.mode = modeBox.getSelectedId() == 2 ? vc::MorphMode::Constellation : vc::MorphMode::Corner;
-        if (s.mode == vc::MorphMode::Corner) s.editNode = juce::jmin (s.editNode, 3);
-        proc.core().commit();
-        syncControls();
-    };
-    const char* motionNames[] = { "Manual", "Orbit", "Physics", "Autopilot", "Play recorded path" };
-    for (int i = 0; i < 5; ++i) motionBox.addItem (motionNames[i], i + 1);
-    motionBox.onChange = [this]
-    {
-        const juce::ScopedLock sl (proc.stateLock());
-        auto& s = proc.core().state();
-        s.puck.motion = vc::PuckMotion (motionBox.getSelectedId() - 1);
-        if (s.puck.motion == vc::PuckMotion::AutoPilot && s.puck.autopilotLength == 0)
-        {
-            const int n = s.mode == vc::MorphMode::Corner ? 4 : s.numNodes;
-            s.puck.autopilotLength = juce::jmin (n, vc::kMaxAutopilot);
-            for (int i = 0; i < s.puck.autopilotLength; ++i) s.puck.autopilotNodes[size_t (i)] = uint8_t (i);
-        }
-        proc.core().commit();
-    };
-    recordButton.setClickingTogglesState (true);
-    recordButton.onClick = [this]
-    {
-        recorder.arm (recordButton.getToggleState());
-        infoLabel.setText (recordButton.getToggleState() ? "Recording starts with the transport: move the puck for 4 bars" : "",
-                           juce::dontSendNotification);
-    };
-    demoButton.onClick = [this]
-    {
-        const juce::ScopedLock sl (proc.stateLock());
-        proc.core().initState();
-        proc.getEngine().loadDemoPatch();
-        syncControls();
-    };
-    resetButton.onClick = [this]
-    {
-        const juce::ScopedLock sl (proc.stateLock());
-        proc.core().initState();
-        syncControls();
-    };
-    savePresetButton.onClick = [this] { savePreset(); };
-    loadPresetButton.onClick = [this] { loadPreset(); };
-    helpButton.setClickingTogglesState (true);
-    helpButton.onClick = [this] { readout.setHelpMode (helpButton.getToggleState()); };
-    for (juce::Component* comp : std::initializer_list<juce::Component*> { &modeBox, &motionBox, &recordButton, &demoButton, &resetButton,
-                                                                          &savePresetButton, &loadPresetButton, &helpButton, &editLabel, &infoLabel })
-        addAndMakeVisible (comp);
-    for (auto* l : { &editLabel, &infoLabel }) l->setColour (juce::Label::textColourId, ui::Colours::dim);
-
-    syncControls();
-    setResizable (true, true);
-    setResizeLimits (1150, 780, 2200, 1500);
-    setSize (1240, 840);
-    startTimerHz (60);
+    grid.onSelect = [this] (int k) { selectCell (k); };
 }
 
-ApepEditor::~ApepEditor() { stopTimer(); }
-
-void ApepEditor::syncControls()
+void ApepSound::selectCell (int k)
 {
-    const auto& s = proc.core().state();
-    modeBox.setSelectedId (s.mode == vc::MorphMode::Constellation ? 2 : 1, juce::dontSendNotification);
-    motionBox.setSelectedId (int (s.puck.motion) + 1, juce::dontSendNotification);
-    editLabel.setText ("Editing snapshot " + juce::String (s.editNode + 1) + " (shift-click a node to change)", juce::dontSendNotification);
-    selectCell (grid.selected);
-    repaint();
+    grid.selected = k;
+    std::vector<int> params;
+    for (int s = 0; s < kCellSettings; ++s) params.push_back (proc.getEngine().cellParams (k).id[size_t (s)]);
+    cellPage = std::make_unique<ui::KnobPage> (proc, params, 8);
+    cellPage->setHiddenPrefix ("Cell " + juce::String (k / kPaths + 1) + (k % kPaths == 0 ? "T" : "B"));
+    if (onNewPage) onNewPage (*cellPage);
+    addAndMakeVisible (*cellPage);
+    resized();
+}
+
+void ApepSound::update (const vc::Telemetry& t)
+{
+    grid.update (t);
+    curveView.update (t, grid.selected);
+    if (cellPage) cellPage->update (t);
+}
+
+void ApepSound::resized()
+{
+    auto r = getLocalBounds();
+    auto top = r.removeFromTop (juce::jmax (130, r.getHeight() * 36 / 100));
+    curveView.setBounds (top.removeFromRight (top.getWidth() * 2 / 5));
+    top.removeFromRight (8);
+    grid.setBounds (top);
+    r.removeFromTop (6);
+    if (cellPage) cellPage->setBounds (r);
+}
+
+ApepEditor::ApepEditor (ApepProcessor& p)
+    : Shell (p, p, juce::Colour (0xffff6f61), juce::Colour (0xfff2b04a)), proc (p), sound (p)
+{
+    const auto& ids = proc.getEngine().paramIds();
+    sound.onNewPage = [this] (ui::KnobPage& knobs) { hookKnobs (knobs); };
+    sound.selectCell (sound.selectedCell());
+
+    std::vector<int> master;
+    for (int prm : { ids.gridMode, ids.splitSens, ids.splitLength, ids.monoBelow, ids.tilt, ids.oversample, ids.latencyMode,
+                     ids.clipDrive, ids.clipKnee, ids.ceiling, ids.truePeak, ids.matchLoudness, ids.delta }) master.push_back (prm);
+    masterPage = std::make_unique<ui::KnobPage> (proc, master, 7);
+    addLowerTab ("Master", *masterPage);
+
+    Setup s;
+    s.name = "APEP";
+    s.demoName = "Coils demo";
+    s.loadDemo = [this] { proc.getEngine().loadDemoPatch(); };
+    s.mix = ids.mix; s.inGain = ids.inGain; s.outGain = ids.outGain; s.extra = ids.clipDrive;
+    s.soundShare = 0.62f;
+    s.paintBehind = [this] (juce::Graphics& g, juce::Rectangle<float> f, const vc::Telemetry& t) { paintCoils (g, f, t); };
+    start (std::move (s), sound);
+}
+
+// Two dust arms coiling out of the puck. More drive winds them tighter, and the
+// body cells' morph takes them from smooth to jagged.
+void ApepEditor::paintCoils (juce::Graphics& g, juce::Rectangle<float> field, const vc::Telemetry& t)
+{
+    auto& c = proc.core();
+    float drive = 0.0f, morph = 0.0f;
+    for (int v = 0; v < kVeins; ++v)
+    {
+        const auto& p = proc.getEngine().cellParams (cellIndex (v, 1));
+        drive += c.spec (p.id[cDrive]).toPlain (t.finalNorm[size_t (p.id[cDrive])]) / (36.0f * float (kVeins));
+        morph += t.finalNorm[size_t (p.id[cMorph])] / float (kVeins);
+    }
+    const juce::Point<float> centre (field.getX() + t.puckX * field.getWidth(), field.getBottom() - t.puckY * field.getHeight());
+    const float reach = juce::jmin (field.getWidth(), field.getHeight()) * 0.95f;
+    const float turns = 1.6f + 3.2f * juce::jlimit (0.0f, 1.0f, drive);
+    const float spin = 0.6f * t.sources[size_t (vc::SrcFollower)];
+    constexpr int n = 260;
+    for (int layer = 0; layer < 4; ++layer)
+        for (int arm = 0; arm < 2; ++arm)
+        {
+            juce::Path path;
+            for (int i = 0; i < n; ++i)
+            {
+                const float u = float (i) / float (n - 1);
+                const float a = juce::MathConstants<float>::pi * float (arm) + juce::MathConstants<float>::twoPi * turns * std::sqrt (u) + spin + 0.13f * float (layer);
+                const float saw = std::abs (std::fmod (u * 46.0f, 1.0f) - 0.5f) * 2.0f - 0.5f;
+                const float rad = reach * u * (1.0f + 0.10f * morph * saw + 0.035f * float (layer));
+                const auto pt = centre.translated (rad * std::cos (a), rad * std::sin (a));
+                if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
+            }
+            g.setColour ((arm == 0 ? ui::Colours::accent : ui::Colours::node).withAlpha (0.34f - 0.075f * float (layer)));
+            g.strokePath (path, juce::PathStrokeType (1.4f + 2.2f * float (layer)));
+        }
 }
 
 // "No silent controls": explain why a knob currently does nothing.
@@ -282,127 +248,4 @@ juce::String ApepEditor::silentReasonFor (int param)
     if (param != ids.mix && param != ids.inGain && param != ids.outGain && t->finalNorm[size_t (ids.mix)] < 0.001f && proc.cellOf (param, cell, setting))
         return "Dry/wet is at 0, so only the original signal is heard";
     return {};
-}
-
-void ApepEditor::selectCell (int k)
-{
-    grid.selected = k;
-    std::vector<int> params;
-    for (int s = 0; s < kCellSettings; ++s) params.push_back (proc.getEngine().cellParams (k).id[size_t (s)]);
-    cellPage = std::make_unique<ui::KnobPage> (proc, params, 8);
-    cellPage->onFocus = [this] (int prm) { focusOn (prm); };
-    for (auto* kn : cellPage->knobs) { const int prm = kn->paramIndex(); kn->silentReason = [this, prm] { return silentReasonFor (prm); }; }
-    cellHolder.addAndMakeVisible (*cellPage);
-    cellPage->setBounds (cellHolder.getLocalBounds().reduced (4));
-}
-
-void ApepEditor::focusOn (int param) { readout.setFocus (param, silentReasonFor (param)); }
-
-void ApepEditor::timerCallback()
-{
-    const auto* t = proc.core().readTelemetry();
-    pad.update (*t);
-    grid.update (*t);
-    curveView.update (*t, grid.selected);
-    if (cellPage) { cellPage->setBounds (cellHolder.getLocalBounds().reduced (4)); cellPage->update (*t); }
-    masterPage->update (*t); gearsPage->update (*t);
-    msegEditor.update (*t);
-    inGainKnob->update (*t); outGainKnob->update (*t);
-    for (auto* m : meters) m->update (*t);
-    readout.update (*t);
-    if (recorder.update (*t))
-    {
-        recordButton.setToggleState (false, juce::dontSendNotification);
-        infoLabel.setText ("Path recorded: playing it back in sync", juce::dontSendNotification);
-        syncControls();
-    }
-}
-
-juce::File ApepEditor::presetsFolder() const
-{
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Omnico Audio").getChildFile ("APEP").getChildFile ("Presets");
-}
-
-void ApepEditor::savePreset()
-{
-    presetsFolder().createDirectory();
-    chooser = std::make_unique<juce::FileChooser> ("Save preset", presetsFolder().getChildFile ("Preset.vcpreset"), "*.vcpreset");
-    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-        [this] (const juce::FileChooser& fc)
-        {
-            const auto f = fc.getResult();
-            if (f == juce::File()) return;
-            std::string text;
-            { const juce::ScopedLock sl (proc.stateLock()); text = proc.core().serialize(); }
-            f.withFileExtension ("vcpreset").replaceWithText (juce::String (text));
-            infoLabel.setText ("Saved " + f.getFileNameWithoutExtension(), juce::dontSendNotification);
-        });
-}
-
-void ApepEditor::loadPreset()
-{
-    presetsFolder().createDirectory();
-    chooser = std::make_unique<juce::FileChooser> ("Load preset", presetsFolder(), "*.vcpreset");
-    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [this] (const juce::FileChooser& fc)
-        {
-            const auto f = fc.getResult();
-            if (! f.existsAsFile()) return;
-            bool ok;
-            { const juce::ScopedLock sl (proc.stateLock()); ok = proc.core().loadPreset (f.loadFileAsString().toStdString()); }
-            infoLabel.setText (ok ? "Loaded " + f.getFileNameWithoutExtension() : juce::String ("Not a Vector Core preset"), juce::dontSendNotification);
-            syncControls();
-        });
-}
-
-void ApepEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (ui::Colours::background);
-    g.setColour (ui::Colours::text);
-    g.setFont (16.0f);
-    g.drawText ("APEP", getLocalBounds().removeFromTop (34).reduced (12, 0), juce::Justification::centredLeft);
-}
-
-void ApepEditor::resized()
-{
-    auto r = getLocalBounds().reduced (10);
-    auto top = r.removeFromTop (30);
-    top.removeFromLeft (110);
-    modeBox.setBounds (top.removeFromLeft (190)); top.removeFromLeft (6);
-    motionBox.setBounds (top.removeFromLeft (160)); top.removeFromLeft (6);
-    recordButton.setBounds (top.removeFromLeft (100)); top.removeFromLeft (6);
-    demoButton.setBounds (top.removeFromLeft (90)); top.removeFromLeft (6);
-    resetButton.setBounds (top.removeFromLeft (50)); top.removeFromLeft (6);
-    savePresetButton.setBounds (top.removeFromLeft (94)); top.removeFromLeft (6);
-    loadPresetButton.setBounds (top.removeFromLeft (94)); top.removeFromLeft (6);
-    helpButton.setBounds (top.removeFromLeft (30));
-    r.removeFromTop (8);
-
-    auto bottom = r.removeFromBottom (100);
-    auto meterArea = bottom.removeFromLeft (bottom.getWidth() / 2).reduced (0, 4);
-    const int mh = meterArea.getHeight() / 4;
-    for (int i = 0; i < meters.size(); ++i)
-        meters[i]->setBounds (meterArea.getX() + (i / 4) * (meterArea.getWidth() / 2), meterArea.getY() + (i % 4) * mh,
-                              meterArea.getWidth() / 2 - 8, mh);
-    const int mw = bottom.getWidth() / vc::kNumMacros;
-    for (auto* s : macroSliders) s->setBounds (bottom.removeFromLeft (mw).reduced (2, 0));
-    r.removeFromBottom (8);
-
-    const int side = juce::jmin (r.getHeight(), r.getWidth() * 2 / 5);
-    pad.setBounds (r.removeFromLeft (side));
-    r.removeFromLeft (12);
-    editLabel.setBounds (r.removeFromTop (20));
-    infoLabel.setBounds (r.removeFromBottom (20));
-
-    auto readoutRow = r.removeFromTop (96);
-    outGainKnob->setBounds (readoutRow.removeFromRight (80));
-    inGainKnob->setBounds (readoutRow.removeFromRight (80));
-    readout.setBounds (readoutRow.reduced (0, 2));
-    r.removeFromTop (6);
-    auto gridRow = r.removeFromTop (170);
-    curveView.setBounds (gridRow.removeFromRight (gridRow.getWidth() / 3));
-    gridRow.removeFromRight (6);
-    grid.setBounds (gridRow);
-    r.removeFromTop (6);
-    tabs.setBounds (r);
 }

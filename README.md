@@ -6,12 +6,26 @@ Omnico Audio's XY-driven effects, all built on one shared engine (Vector Core).
 |---|---|---|
 | `core/` | Vector Core: morph field, modulation matrix, sources, puck motion, gears, scales. Framework-free C++17 | Tested: 104 checks |
 | `dsp/` | Sound engines without JUCE: `apep/`, `orrery/`, `pleiadic/`, `vcdsp/` (test plugin) | Tested: 53 APEP, 17 ORRERY and 42 PLEIADIC checks, sanitizer-clean |
-| `ui/` | Interface parts shared by every plugin: XY pad, mod knobs, MSEG editor, readout, knob pages, path recorder | Builds on macOS, Windows, Linux |
+| `ui/` | Interface parts shared by every plugin: XY pad, mod knobs, MSEG editor, readout, knob pages, path recorder, and the two-page window (`Shell`) | Builds on macOS, Windows, Linux |
 | `plugins/apep/` | **APEP**, layered distortion with a mastering clipper | VST3, CLAP, Standalone |
 | `plugins/orrery/` | **ORRERY**, the rhythmic modulation processor | VST3, CLAP, Standalone |
 | `plugins/pleiadic/` | **PLEIADIC**, the XY glitch processor | VST3, CLAP, Standalone |
 | `plugins/vectortest/` | VectorCoreTest, the engine's test bench (gain, filter, delay) | VST3, CLAP, Standalone |
 | `tests/`, `tools/` | Unit tests and offline renderers (`apep_render`, `orrery_render`, `pleiadic_render`, `vector_render`) | Run by every GitHub build |
+
+## The window
+
+APEP, ORRERY and PLEIADIC share one window with two pages.
+
+- **Front page:** the XY field, as large as the window allows, with artwork that follows the sound.
+- **Back page:** every control. The plugin's own controls are on top. Below them are the MSEG editor and tabs for a small XY field, master settings, gears, macros and modulation sources.
+- **Side panel, on both pages:** page buttons, presets, Puck X and Puck Y, dry/wet, one extra control per plugin (clipper drive, gear speed or entropy), input and output gain, and the readout with meters.
+
+**Assigning modulation.** Drag a **+** onto a knob. It leaves a coloured dot: drag the dot to set the depth in every snapshot, or alt-drag the knob to change the newest route in the edited snapshot only. The + under Puck X and Puck Y makes a knob follow the field directly, on top of the morph.
+
+**Side-panel controls move all snapshots together,** so they act the same wherever the puck is. To keep dry/wet fixed while you try presets, right-click it and choose *Hold when loading presets*.
+
+**Checking the window without a DAW:** configure with `-DVC_BUILD_UI_CHECK=ON`, then run `apep_ui_check <folder>` (or `orrery_`, `pleiadic_`). It tests the window and saves a picture of every page and tab.
 
 ## APEP
 
@@ -56,7 +70,7 @@ A glitch processor with no timelines. The XY pad is the control.
 
 **Blendable.** Every decision is a chance or an amount, so moving the puck between corners blends how likely each kind of glitch is. Halfway between "never" and "always" gives about half the steps (tested).
 
-**Entropy.** One macro scales every chance (0 never glitches, 1 always does) and widens every range. In the demo it is on macro 1.
+**Entropy.** One macro scales every chance (0 never glitches, 1 always does) and widens every range. It sits on the side panel, next to dry/wet.
 
 **Moving the puck fires events.** With *Motion trigger* up, the distance the puck travels fires glitches off the grid.
 
@@ -82,7 +96,7 @@ A glitch processor with no timelines. The XY pad is the control.
 One ghost follows half a bar behind.
 
 **Interface.**
-- The pad shows the ghost pucks and flashes the puck during events.
+- The field shows the ghost pucks and flashes the puck during events.
 - A strip shows the last 32 decisions.
 - A timeline of the recent past shows which slice is playing and how far back scramble can reach.
 
@@ -113,7 +127,7 @@ Three lanes with four slots each. Any slot can hold one of these modules:
 
 **Interface.**
 - The slot grid shows each slot's live mix. Click a slot to edit it, or right-click to choose its module.
-- Tabs hold the slot settings, lanes and master, gears, echo pitch, and the MSEG editor.
+- The selected slot's settings sit under the grid. Lanes and master, echo pitch and gears are in the tabs below.
 - A knob that currently does nothing dims and says why. For example, echo-pitch knobs dim when no BBD has Echo pitch on.
 
 ## Getting a build: GitHub does it for you

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "Components.h"
+#include "Shell.h"
 #include "ApepProcessor.h"
 
 // 3 bands x (transient, body): click a cell to edit it. Each cell shows its live
@@ -35,43 +35,37 @@ private:
     int selected = 1;
 };
 
-class ApepEditor : public juce::AudioProcessorEditor, private juce::Timer
+// The back page's sound controls: the cell grid, the live curve, and the
+// selected cell's settings.
+class ApepSound : public juce::Component
+{
+public:
+    explicit ApepSound (ApepProcessor&);
+    void update (const vc::Telemetry&);
+    void resized() override;
+    void selectCell (int cell);
+    std::function<void (ui::KnobPage&)> onNewPage;   // hook up a freshly built page
+    int selectedCell() const noexcept { return grid.selected; }
+private:
+    ApepProcessor& proc;
+    CellGrid grid;
+    CurveView curveView;
+    std::unique_ptr<ui::KnobPage> cellPage;
+};
+
+class ApepEditor : public ui::Shell
 {
 public:
     explicit ApepEditor (ApepProcessor&);
-    ~ApepEditor() override;
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
 private:
-    void timerCallback() override;
-    void syncControls();
-    void selectCell (int cell);
-    void focusOn (int param);
-    juce::String silentReasonFor (int param);
-    void savePreset();
-    void loadPreset();
-    juce::File presetsFolder() const;
+    juce::String silentReasonFor (int param) override;
+    void updateSound (const vc::Telemetry& t) override { sound.update (t); }
+    void editNodeChanged() override { sound.repaint(); }
+    void paintCoils (juce::Graphics&, juce::Rectangle<float>, const vc::Telemetry&);
 
     ApepProcessor& proc;
-    ui::XYPad pad;
-    ui::ReadoutPanel readout;
-    ui::PathRecorder recorder;
-    CellGrid grid;
-    CurveView curveView;
-    ui::MsegEditor msegEditor;
-    std::unique_ptr<ui::KnobPage> cellPage, masterPage, gearsPage;
-    juce::Component cellHolder;
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    std::unique_ptr<ui::ModKnob> inGainKnob, outGainKnob;
-    juce::OwnedArray<ui::SourceMeter> meters;
-    juce::OwnedArray<juce::Slider> macroSliders;
-    juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> macroAttachments;
-    juce::ComboBox modeBox, motionBox;
-    juce::TextButton recordButton { "Record path" }, demoButton { "Coils demo" }, resetButton { "Init" },
-                     savePresetButton { "Save preset" }, loadPresetButton { "Load preset" }, helpButton { "?" };
-    juce::Label editLabel, infoLabel;
-    std::unique_ptr<juce::FileChooser> chooser;
+    ApepSound sound;
+    std::unique_ptr<ui::KnobPage> masterPage;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ApepEditor)
 };

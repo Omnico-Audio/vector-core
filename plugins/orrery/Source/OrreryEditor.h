@@ -1,7 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "Components.h"
+#include "Shell.h"
 #include "OrreryProcessor.h"
 
 // The 3 x 4 slot grid: click to select a slot, right-click to choose its module.
@@ -39,41 +39,30 @@ private:
     std::unique_ptr<ui::KnobPage> knobs;
 };
 
-class OrreryEditor : public juce::AudioProcessorEditor, private juce::Timer
+// The back page's sound controls: the slot grid and the selected slot.
+class OrrerySound : public juce::Component
+{
+public:
+    explicit OrrerySound (OrreryProcessor&);
+    void update (const vc::Telemetry& t) { grid.update (t); slotPage.update (t); }
+    void resized() override;
+    SlotGrid grid;
+    SlotPage slotPage;
+};
+
+class OrreryEditor : public ui::Shell
 {
 public:
     explicit OrreryEditor (OrreryProcessor&);
-    ~OrreryEditor() override;
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
 private:
-    void timerCallback() override;
-    void syncControls();
-    void focusOn (int param);
-    juce::String silentReasonFor (int param);
-    void savePreset();
-    void loadPreset();
-    juce::File presetsFolder() const;
+    juce::String silentReasonFor (int param) override;
+    void updateSound (const vc::Telemetry& t) override { sound.update (t); }
+    void editNodeChanged() override { sound.slotPage.select (sound.grid.lane, sound.grid.slot); }
+    void paintOrbits (juce::Graphics&, juce::Rectangle<float>, const vc::Telemetry&);
 
     OrreryProcessor& proc;
-    ui::XYPad pad;
-    ui::ReadoutPanel readout;
-    ui::PathRecorder recorder;
-    SlotGrid grid;
-    SlotPage slotPage;
-    ui::MsegEditor msegEditor;
-    std::unique_ptr<ui::KnobPage> lanesPage, gearsPage, pitchPage;
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    std::unique_ptr<ui::ModKnob> inGainKnob, outGainKnob;
-    juce::OwnedArray<ui::SourceMeter> meters;
-    juce::OwnedArray<juce::Slider> macroSliders;
-    juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> macroAttachments;
-    juce::ComboBox modeBox, motionBox;
-    juce::TextButton recordButton { "Record path" }, demoButton { "Orbit demo" }, resetButton { "Init" },
-                     savePresetButton { "Save preset" }, loadPresetButton { "Load preset" }, helpButton { "?" };
-    juce::Label editLabel, infoLabel;
-    std::unique_ptr<juce::FileChooser> chooser;
+    OrrerySound sound;
+    std::unique_ptr<ui::KnobPage> lanesPage, pitchPage;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrreryEditor)
 };

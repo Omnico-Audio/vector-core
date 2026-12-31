@@ -22,7 +22,8 @@ clap_juce_extensions_plugin(TARGET Orrery
 target_sources(Orrery PRIVATE
     Source/OrreryProcessor.cpp
     Source/OrreryEditor.cpp
-    ${PROJECT_SOURCE_DIR}/ui/Components.cpp)
+    ${PROJECT_SOURCE_DIR}/ui/Components.cpp
+    ${PROJECT_SOURCE_DIR}/ui/Shell.cpp)
 
 target_include_directories(Orrery PRIVATE ${PROJECT_SOURCE_DIR}/ui)
 
